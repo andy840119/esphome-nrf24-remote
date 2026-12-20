@@ -35,7 +35,7 @@ If the product has no model number, use `<brand>-<short name>` instead, for exam
    every button with both a short and a long press, then `export`. Write down:
    - address, payload length and the fixed payload bytes
    - which byte is the key code, the sequence number and the checksum
-   - the key code of every button, and how a long press changes it
+   - the key code of every button for a short press, and the codes sent during a long press
    - the channels the remote uses and the time between sequence numbers
 2. **Copy an existing preset** with the same `<ic>` and rename it by the rules above.
 3. **Fill in the header comment**: product, where it is sold, remote chip, what is confirmed and
@@ -45,7 +45,7 @@ If the product has no model number, use `<brand>-<short name>` instead, for exam
    bytes are per-remote; say so in the header and make the ID bytes a variable.
 5. **Use the shared key names** below where they fit, so automations read the same across
    presets.
-6. **Test** with an ESP32 + nRF24 module: every key, click and hold. Record the result in the
+6. **Test** with an ESP32 + nRF24 module: every key and every hold key. Record the result in the
    status column above.
 7. Open a pull request that adds the file and a row to the table above (and to
    [`purposes.md`](purposes.md) if you need a new purpose).
@@ -61,6 +61,7 @@ If the product has no model number, use `<brand>-<short name>` instead, for exam
 | `up`, `down`, `left`, `right`, `center` | Direction pad, when the function is not printed on the remote |
 | `speed_1` … `speed_n`, `speed_up`, `speed_down` | Fan speed |
 | `timer` | Timer |
+| `<key>_hold` | Long press of `<key>`, in `hold_keys` (e.g. `up_hold`) |
 
 Use lowercase with `_` for anything else, and describe what the button does when it is known.
 
@@ -70,6 +71,5 @@ Use lowercase with `_` for anything else, and describe what the button does when
 |---|---|
 | `remote_id` | ESPHome id of this remote |
 | `name` | Prefix for entity names in Home Assistant |
-| `radio_id` | id of the radio module to send with |
 
 Add model-specific variables (address, ID bytes, channels) as needed.

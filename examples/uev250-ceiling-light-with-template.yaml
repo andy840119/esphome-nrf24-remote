@@ -1,0 +1,58 @@
+# Example: control an Everlight UEV250 ceiling light using the ready-made preset
+# remotes/xn297-light-UEV250.yaml, changing only the values that differ for your remote.
+# Design draft: the component is not implemented yet.
+
+esphome:
+  name: ceiling-light-bridge
+
+esp32:                            # ESPHome built-in
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:                           # ESPHome built-in
+
+api:                              # ESPHome built-in: connection to Home Assistant
+
+ota:                              # ESPHome built-in
+  - platform: esphome
+
+wifi:                             # ESPHome built-in
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:              # ESPHome built-in: load this component from GitHub
+  - source: github://andy840119/esphome-nrf24-remote
+
+spi:                              # ESPHome built-in: SPI bus for the radio module
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+nrf24:                            # This component: the radio module (one per device, no id needed)
+  cs_pin: GPIO5
+  ce_pin: GPIO4
+
+packages:                         # ESPHome built-in: include YAML from outside this file
+  living_room:
+    url: https://github.com/andy840119/esphome-nrf24-remote
+    files:
+      - path: remotes/xn297-light-UEV250.yaml
+        vars:                     # variables listed at the top of xn297-light-UEV250.yaml
+          remote_id: living_room_light
+          name: Living room
+          payload_prefix: "42 4B 72 00 07 4E 00"   # replace with your remote's bytes
+
+# Change something that is not a variable with !extend (ESPHome built-in), e.g. the channels.
+rf_remote:
+  - id: !extend living_room_light
+    framing:
+      channels: [8, 23]
+
+# A combined action: reset with the center button, then hold "down" for 1.5 s.
+button:                           # ESPHome built-in
+  - platform: template
+    name: Living room dim
+    on_press:
+      - rf_remote.send: { remote: living_room_light, key: center }
+      - rf_remote.send: { remote: living_room_light, key: down_hold, duration: 1.5s }

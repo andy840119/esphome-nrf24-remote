@@ -1,52 +1,83 @@
-# Example: ESP32 + nRF24L01+ controlling one Everlight UEV250 ceiling light.
+# Example: your remote is not in remotes/, so define it directly in your own config.
+# Values below are from a UEV250 remote captured with
+# https://github.com/andy840119/UEV250-xn297-sniffer; replace them with your own capture.
 # Design draft: the component is not implemented yet.
 
 esphome:
   name: ceiling-light-bridge
 
-esp32:
+esp32:                            # ESPHome built-in
   board: esp32dev
   framework:
     type: esp-idf
 
-logger:
+logger:                           # ESPHome built-in
 
-api:
+api:                              # ESPHome built-in: connection to Home Assistant
 
-ota:
+ota:                              # ESPHome built-in
   - platform: esphome
 
-wifi:
+wifi:                             # ESPHome built-in
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-external_components:
+external_components:              # ESPHome built-in: load this component from GitHub
   - source: github://andy840119/esphome-nrf24-remote
 
-spi:
+spi:                              # ESPHome built-in: SPI bus for the radio module
   clk_pin: GPIO18
   mosi_pin: GPIO23
   miso_pin: GPIO19
 
-nrf24:
-  id: radio
+nrf24:                            # This component: the radio module (one per device, no id needed)
   cs_pin: GPIO5
   ce_pin: GPIO4
 
-packages:
-  living_room:
-    url: https://github.com/andy840119/esphome-nrf24-remote
-    files:
-      - path: remotes/xn297-light-UEV250.yaml
-        vars:
-          remote_id: living_room_light
-          name: Living room
-          payload_prefix: "42 4B 72 00 07 4E 00"   # replace with your remote's bytes
+rf_remote:                        # This component: one entry per physical remote
+  - id: living_room_light
 
-# A combined action: reset with the center button, then hold "down" for 1.5 s.
-button:
+    framing:                      # how the bytes go on the air
+      type: xn297
+      address: CC:CC:CC:CC:CC     # "addr" in the sniffer output
+      data_rate: 1mbps
+      channels: [8]               # channels seen by the sniffer's learn command
+
+    payload:                      # the 10 payload bytes
+      format: "42 4B 72 00 07 4E 00 {code} {seq} {sum}"
+      frame_interval: 90ms        # how often the sequence number changes
+      checksum: { type: sum8, from: 0, to: 8 }
+
+    keys:                         # short presses ("KEY 06" in the sniffer)
+      - id: power_on
+        code: 0x00
+        button: { name: Living room On }
+      - id: power_off
+        code: 0x01
+        button: { name: Living room Off }
+      - id: up
+        code: 0x06
+        button: { name: Living room Up }
+      - id: down
+        code: 0x08
+        button: { name: Living room Down }
+      - id: center
+        code: 0x0D                # no button; used by the automation below
+
+    hold_keys:                    # long presses ("KEY 46" then "KEY C6" in the sniffer)
+      - id: up_hold
+        start: { code: 0x46, frames: 10 }
+        repeat: { code: 0xC6 }
+        duration: 1.5s
+        button: { name: Living room Up (hold) }
+      - id: down_hold
+        start: { code: 0x48, frames: 10 }
+        repeat: { code: 0xC8 }
+        duration: 1.5s            # no button; used by the automation below
+
+button:                           # ESPHome built-in
   - platform: template
     name: Living room dim
     on_press:
       - rf_remote.send: { remote: living_room_light, key: center }
-      - rf_remote.send: { remote: living_room_light, key: down, press: hold, duration: 1.5s }
+      - rf_remote.send: { remote: living_room_light, key: down_hold, duration: 1.5s }

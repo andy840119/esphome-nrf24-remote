@@ -21,7 +21,7 @@ This component splits that job into layers:
 2. **Framing** (per remote, for example `xn297`): converts the packet into what the original chip
    puts on the air (sync word, bit order, scrambling, CRC), done in software.
 3. **Remote** (`rf_remote:`): what one physical remote sends: its address, payload format,
-   press types (click / hold), and buttons. Each button can optionally become a Home Assistant
+   short-press keys and long-press (hold) keys. Each button can optionally become a Home Assistant
    entity.
 
 One radio module can emulate any number of remotes. Transmissions are queued and sent one at a
@@ -74,13 +74,14 @@ If most supported chips end up outside group 1, the project may be renamed.
 esphome-nrf24-remote/
 ├── components/
 │   ├── nrf24/              # Radio driver: SPI, CE pin, init, non-blocking TX queue
-│   └── rf_remote/          # Remotes, keys, press types, HA entities, actions
+│   └── rf_remote/          # Remotes, keys, hold keys, HA entities, actions
 │       └── framing/        # On-air formats (xn297, ...)
 ├── remotes/                # Ready-made remote presets (ESPHome packages)
 │   ├── README.md           # Naming rules and how to add a remote
 │   ├── purposes.md         # Allowed purpose names (light, fan, ...)
 │   └── xn297-light-UEV250.yaml
 ├── examples/               # Complete device configs
+├── LICENSE                 # GPL-3.0
 └── docs/                   # Protocol notes, wiring, design
 ```
 
@@ -101,40 +102,47 @@ esphome-nrf24-remote/
 
 ## Configuration
 
+In the YAML below, a comment says whether each block is **built into ESPHome** or **provided by
+this component**.
+
 ### Option A: use a preset and override a few values
 
 Presets in [`remotes/`](remotes/) are [ESPHome packages](https://esphome.io/components/packages/).
 They contain everything about a remote model; you only pass what differs for your remote
-(usually its ID, and which radio to use).
+(usually the ID bytes from your sniffer capture).
 
 ```yaml
-external_components:
+external_components:              # ESPHome built-in: load this component from GitHub
   - source: github://andy840119/esphome-nrf24-remote
 
-spi:
+spi:                              # ESPHome built-in: the SPI bus the radio module is wired to
   clk_pin: GPIO18
   mosi_pin: GPIO23
   miso_pin: GPIO19
 
-nrf24:
-  id: radio
-  cs_pin: GPIO5
-  ce_pin: GPIO4
+nrf24:                            # This component: the radio module.
+  cs_pin: GPIO5                   # The block name is the chip family. nrf24 also covers the
+  ce_pin: GPIO4                   # register-compatible clones (see Supported chips). Other chip
+                                  # families will get their own block name here, e.g. `cc2500:`.
 
-packages:
-  living_room:
-    url: https://github.com/andy840119/esphome-nrf24-remote
+packages:                         # ESPHome built-in: include YAML files from outside this file,
+  living_room:                    # here a preset from this repository on GitHub. The name
+    url: https://github.com/andy840119/esphome-nrf24-remote   # (living_room) is free to choose.
     files:
       - path: remotes/xn297-light-UEV250.yaml
-        vars:
-          remote_id: living_room_light
-          name: Living room light
-          radio_id: radio
+        vars:                     # Variables defined by xn297-light-UEV250.yaml. Each preset
+          remote_id: living_room_light   # lists its own variables at the top of the file, and
+          name: Living room light        # they can differ between presets.
           payload_prefix: "42 4B 72 00 07 4E 00"   # from your sniffer capture
 ```
 
-Each preset documents its variables at the top of the file. To change something that is not a
-variable, use `!extend` on the remote's ID, or `!remove` to drop an entity:
+**Why there is no `id` on `nrf24`:** a remote finds the radio automatically when the device has
+only one, which is the normal case. Two modules of the same chip on one board are not supported.
+The `radio:` option on a remote only becomes necessary if a later version supports mixing chip
+families (for example one `nrf24` and one `cc2500`) on the same device.
+
+To change something that is not a variable, use ESPHome's built-in `!extend` on the remote's ID,
+or `!remove` to drop an entity:
 
 ```yaml
 rf_remote:
@@ -143,81 +151,95 @@ rf_remote:
       channels: [8, 23]
 ```
 
+Full example: [`examples/uev250-ceiling-light-with-template.yaml`](examples/uev250-ceiling-light-with-template.yaml)
+
 ### Option B: define your own remote
 
-```yaml
-rf_remote:
-  - id: my_remote
-    radio: radio                    # nrf24 id; optional when there is only one radio
+Use this when your remote is not in [`remotes/`](remotes/).
 
-    framing:                        # how bytes go on the air
+```yaml
+rf_remote:                          # This component: one entry per physical remote
+  - id: my_remote
+
+    framing:                        # How bytes go on the air
       type: xn297
       address: CC:CC:CC:CC:CC       # 3-5 bytes
       data_rate: 1mbps              # 250kbps / 1mbps / 2mbps
       channels: [8]                 # the same frame is repeated on each channel
       scrambled: true               # xn297 only, default true
 
-    payload:                        # what bytes are sent
-      format: "42 4B 72 00 07 4E 00 {key} {seq} {sum}"
+    payload:                        # What bytes are sent
+      format: "42 4B 72 00 07 4E 00 {code} {seq} {sum}"
       frame_interval: 90ms          # time per frame; seq advances once per frame
       seq: { start: 0, step: 1, persist: false }
       checksum: { type: sum8, from: 0, to: 8 }   # sum8 / xor8 / none
 
-    press_types:                    # each step: {key} = key code OR mask
-      click:
-        - { mask: 0x00, frames: 2 }
-      hold:
-        - { mask: 0x40, frames: 10 }
-        - { mask: 0xC0, repeat: true }           # until duration ends / switch off
-
-    keys:
-      - id: power_on
-        code: 0x00
-        button: { name: Power on }               # HA button, sends "click"
+    keys:                           # Short presses: sent once
       - id: up
-        code: 0x06
-        button: { name: Up }
-        hold_button: { name: Up (hold), duration: 1.5s }
-        hold_switch: { name: Up (continuous), max_duration: 10s }
-      - id: night
-        code: 0x05                               # no entity; use actions only
+        code: 0x06                  # value of {code}
+        frames: 2                   # optional, default 2
+        button: { name: Up }        # optional: creates a Home Assistant button
+
+    hold_keys:                      # Long presses: no Home Assistant entity unless asked for
+      - id: up_hold
+        start: { code: 0x46, frames: 10 }   # sent first ("long press detected")
+        repeat: { code: 0xC6 }               # then sent until the hold ends
+        duration: 1.5s              # default hold time
+        button: { name: Up (hold) } # optional: a button that holds for `duration`
 ```
+
+Full example: [`examples/uev250-ceiling-light.yaml`](examples/uev250-ceiling-light.yaml)
 
 Placeholders in `payload.format`:
 
 | Placeholder | Meaning |
 |---|---|
-| `{key}` | Key code OR the mask of the current press-type step |
+| `{code}` | The code of the key being sent (for hold keys: `start` code, then `repeat` code) |
 | `{seq}` | Sequence counter, one byte |
 | `{sum}` | Checksum as configured in `checksum` |
 
-Entities per key (all optional):
+**Why short and long presses are separate lists:** many remotes send different bytes for a
+long press. The UEV250 sends `06` for a short press of "up", but `46` for about one second and
+then `C6` until release for a long press:
 
-| Option | Creates | Behaviour |
-|---|---|---|
-| `button` | ESPHome `button` | Sends `click` |
-| `hold_button` | ESPHome `button` | Sends `hold` for a fixed `duration` |
-| `hold_switch` | ESPHome `switch` | `hold` while on; turns itself off after `max_duration` |
+```
+KEY 06   short press
+KEY 46   long press detected
+KEY C6   still holding
+```
 
-Home Assistant buttons have no "release" event, which is why a true press-and-hold is modelled
-as a fixed duration or as a switch.
+Home Assistant buttons only have a "pressed" event, never "released", so Home Assistant cannot
+hold a key. A hold key is therefore always sent for a fixed `duration`. By default it creates no
+entity; use it from automations, or add `button:` to get a Home Assistant button that holds for
+`duration`.
+
+The `button:` option inside a key is defined by this component. It creates a standard ESPHome
+`button` entity, which shows up in Home Assistant like any other button.
 
 ### Actions and combined buttons
 
-`rf_remote.send` can be used in any ESPHome automation, and it waits until the transmission is
-done, so steps run in order:
+`rf_remote.send` (this component) can be used in any ESPHome automation. Every call names the
+remote it sends to, so one button can control several remotes. It waits until the transmission
+is done, so the steps run in order.
 
 ```yaml
-button:
-  - platform: template
+button:                             # ESPHome built-in entity type
+  - platform: template              # ESPHome built-in: a button whose action you write yourself
     name: Living room 30%
-    on_press:
+    on_press:                       # ESPHome built-in: runs the steps below in order
       - rf_remote.send: { remote: living_room_light, key: center }
-      - rf_remote.send: { remote: living_room_light, key: down, press: hold, duration: 1.5s }
+      - rf_remote.send: { remote: living_room_light, key: down_hold, duration: 1.5s }
+
+  - platform: template
+    name: All lights off            # one button, two remotes
+    on_press:
+      - rf_remote.send: { remote: living_room_light, key: power_off }
+      - rf_remote.send: { remote: bedroom_light, key: power_off }
 ```
 
-The same action is exposed to Home Assistant through the native API
-(`esphome.<device>_rf_remote_send` with `remote`, `key`, `press`, `duration`).
+`duration` only applies to hold keys and overrides their default. The same action is exposed to
+Home Assistant through the native API (`esphome.<device>_rf_remote_send` with `remote`, `key`,
+`duration`), so Home Assistant automations can call it without creating buttons.
 
 ## Limitations
 
@@ -228,6 +250,13 @@ The same action is exposed to Home Assistant through the native API
 - Only remotes without encryption or rolling codes can be cloned.
 - BLE remotes (common on newer ceiling lights) and Zigbee remotes are out of scope.
 
+## Credits
+
+- [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer): the nRF52840
+  sniffer and the UEV250 protocol analysis this project is based on.
+- [lindby-velua-rf-bridge](https://github.com/HenrikBiscuit/lindby-velua-rf-bridge): reference
+  for structuring a 2.4 GHz remote clone as an ESPHome external component.
+
 ## License
 
-To be decided.
+[GPL-3.0](LICENSE)
