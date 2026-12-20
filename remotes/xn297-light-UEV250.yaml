@@ -1,0 +1,100 @@
+# Everlight (億光) UEV250 ceiling light remote
+#
+# Remote chip: Panchip PAN125C5V (XN297-compatible radio), XN297 normal mode, scrambled, 1 Mbps.
+# Source: https://github.com/andy840119/UEV250-xn297-sniffer
+#         (docs/light-remote-protocol-spec.md)
+#
+# Payload (10 bytes):
+#   [0..6] fixed bytes, probably the remote ID   -> variable payload_prefix
+#   [7]    key code: low 6 bits = button, high 2 bits = 00 short / 40 long detected / C0 holding
+#   [8]    sequence number, +1 about every 90 ms
+#   [9]    sum of bytes 0..8, low 8 bits
+#
+# Confirmed: decoding, key codes, press types; sending from the nRF52840 sniffer controls the lamp.
+# Unknown (only one remote measured so far):
+#   - whether the address and payload_prefix differ between remotes of this model
+#   - which channels the lamp listens on (ch 8 is the strongest the remote uses)
+#   - what up/down/left/right do on the lamp (named after the buttons, not their function)
+#   - not yet tested with an nRF24 module
+#
+# Variables:
+#   remote_id       ESPHome id of this remote                    (default: uev250_light)
+#   name_prefix     Text in front of every entity name           (default: "Ceiling light ")
+#                   With a sub-device, "" is usually enough: HA already shows the device name.
+#   device_id       id of an ESPHome sub-device for this remote   (default: empty = main device)
+#   address         XN297 address                                (default: CC:CC:CC:CC:CC)
+#   payload_prefix  payload bytes 0..6 of your remote            (default: 42 4B 72 00 07 4E 00)
+#
+# Optional: to show this remote as its own device in Home Assistant, declare a sub-device under
+# `esphome: devices:` in your config and pass its id as `device_id`. Left empty, the buttons
+# belong to the main ESPHome device.
+#
+# To change the channels or anything else, use `!extend ${remote_id}` in your own config.
+
+defaults:
+  remote_id: uev250_light
+  name_prefix: "Ceiling light "
+  address: CC:CC:CC:CC:CC
+  payload_prefix: 42 4B 72 00 07 4E 00
+  device_id: ""
+
+rf_remote:
+  - id: ${remote_id}
+    device_id: ${device_id}                       # empty = no sub-device
+
+    framing:
+      type: xn297
+      address: ${address}
+      data_rate: 1mbps
+      scrambled: true
+      channels: [8]
+
+    payload:
+      format: "${payload_prefix} {code} {seq} {sum}"
+      frame_interval: 90ms
+      seq: { start: 0, step: 1, persist: false }   # the lamp does not check the sequence
+      checksum: { type: sum8, from: 0, to: 8 }
+
+    commands:
+      keys:                                         # short press: code = button, 2 frames
+        - id: power_on
+          code: 0x00
+          button: { name: "${name_prefix}On" }
+        - id: power_off
+          code: 0x01
+          button: { name: "${name_prefix}Off" }
+        - id: night
+          code: 0x05
+          button: { name: "${name_prefix}Night light" }
+        - id: up
+          code: 0x06
+          button: { name: "${name_prefix}Up" }
+        - id: down
+          code: 0x08
+          button: { name: "${name_prefix}Down" }
+        - id: left
+          code: 0x07
+          button: { name: "${name_prefix}Left" }
+        - id: right
+          code: 0x09
+          button: { name: "${name_prefix}Right" }
+        - id: center
+          code: 0x0D
+          button: { name: "${name_prefix}Center" }
+
+      hold_keys:                                    # long press: 0x40|button x10, then 0xC0|button until released (no release signal)
+        - id: up_hold
+          start: { code: 0x46, frames: 10 }
+          loop: { code: 0xC6 }
+        - id: down_hold
+          start: { code: 0x48, frames: 10 }
+          loop: { code: 0xC8 }
+        - id: left_hold
+          start: { code: 0x47, frames: 10 }
+          loop: { code: 0xC7 }
+        - id: right_hold
+          start: { code: 0x49, frames: 10 }
+          loop: { code: 0xC9 }
+        # Night light and center react only once to a long press, so they have no hold key.
+        # Hold keys create no Home Assistant entity; add one with !extend if needed:
+        #   button: { name: "Up (hold)", duration: 1.5s }

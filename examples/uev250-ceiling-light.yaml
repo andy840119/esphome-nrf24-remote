@@ -1,0 +1,102 @@
+# Example: your remote is not in remotes/, so define it directly in your own config.
+# Values below are from a UEV250 remote captured with
+# https://github.com/andy840119/UEV250-xn297-sniffer; replace them with your own capture.
+# Design draft: the component is not implemented yet.
+
+esphome:
+  name: ceiling-light-bridge
+  # Sub-devices (ESPHome 2025.7+): each remote appears as its own device in Home Assistant.
+  # Without this, the buttons of every remote are mixed together under ceiling-light-bridge.
+  devices:
+    - id: living_room_light_device
+      name: Living room light
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# ESPHome built-in: download this component from GitHub and make its blocks
+# (rf_remote_nrf24, rf_remote) available in this file. Pin a version with @<tag or branch>,
+# e.g. github://andy840119/esphome-nrf24-remote@v1.0.0
+external_components:
+  - source: github://andy840119/esphome-nrf24-remote
+
+spi:                              # ESPHome built-in: SPI bus for the radio module
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+rf_remote_nrf24:                  # This component: the radio module (one per device, no id needed)
+  cs_pin: GPIO5
+  ce_pin: GPIO4
+  # pa_level: max                 # optional, transmit power: min / low / high / max (default max).
+                                  # Lower it only if the module resets or is unstable.
+
+rf_remote:                        # This component: one entry per physical remote
+  - id: living_room_light
+    device_id: living_room_light_device   # optional: put every entity of this remote on that device
+
+    framing:                      # how the bytes go on the air
+      type: xn297
+      address: CC:CC:CC:CC:CC     # "addr" in the sniffer output
+      data_rate: 1mbps
+      channels: [8]               # channels seen by the sniffer's learn command
+      # scrambled: true           # optional, xn297 only (default true)
+
+    payload:                      # the 10 payload bytes
+      format: "42 4B 72 00 07 4E 00 {code} {seq} {sum}"
+      frame_interval: 90ms        # how often the sequence number changes
+      checksum: { type: sum8, from: 0, to: 8 }
+      # seq: { start: 0, step: 1, persist: false }   # optional sequence counter settings
+
+    # max_hold: 10s               # optional: longest allowed hold on this remote (default 10s)
+
+    commands:
+      keys:                         # short presses ("KEY 06" in the sniffer)
+        - id: power_on
+          code: 0x00
+          button: { name: On }
+        - id: power_off
+          code: 0x01
+          button: { name: Off }
+        - id: up
+          code: 0x06
+          button: { name: Up }
+        - id: down
+          code: 0x08
+          button: { name: Down }
+        - id: center
+          code: 0x0D                # no button; used by the automation below
+
+      hold_keys:                    # long presses ("KEY 46" then "KEY C6" in the sniffer)
+        - id: up_hold
+          start: { code: 0x46, frames: 10 }
+          loop: { code: 0xC6 }
+          button: { name: Up (hold), duration: 1.5s }
+        - id: down_hold
+          start: { code: 0x48, frames: 10 }
+          loop: { code: 0xC8 }      # no button; used by the automation below
+          # end: { code: 0x00, frames: 2 }   # optional release signal; the UEV250 has none
+
+# Extra Home Assistant buttons. `platform: template` means "a button whose action is written
+# here in YAML". All buttons belong to this ESPHome device in Home Assistant; `remote:` in each
+# step decides which remote is sent.
+button:
+  - platform: template
+    name: Dim
+    device_id: living_room_light_device   # show it next to the remote's other buttons
+    on_press:
+      - rf_remote.send: { remote: living_room_light, command: center }
+      - rf_remote.send: { remote: living_room_light, command: down_hold, duration: 1.5s }
