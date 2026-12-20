@@ -5,6 +5,11 @@
 
 esphome:
   name: ceiling-light-bridge
+  # Sub-devices (ESPHome 2025.7+): each remote appears as its own device in Home Assistant.
+  # Without this, the buttons of every remote are mixed together under ceiling-light-bridge.
+  devices:
+    - id: living_room_light_device
+      name: Living room light
 
 esp32:
   board: esp32dev
@@ -41,6 +46,7 @@ rf_remote_nrf24:                  # This component: the radio module (one per de
 
 rf_remote:                        # This component: one entry per physical remote
   - id: living_room_light
+    device_id: living_room_light_device   # optional: put every entity of this remote on that device
 
     framing:                      # how the bytes go on the air
       type: xn297
@@ -61,16 +67,16 @@ rf_remote:                        # This component: one entry per physical remot
       keys:                         # short presses ("KEY 06" in the sniffer)
         - id: power_on
           code: 0x00
-          button: { name: Living room On }
+          button: { name: On }
         - id: power_off
           code: 0x01
-          button: { name: Living room Off }
+          button: { name: Off }
         - id: up
           code: 0x06
-          button: { name: Living room Up }
+          button: { name: Up }
         - id: down
           code: 0x08
-          button: { name: Living room Down }
+          button: { name: Down }
         - id: center
           code: 0x0D                # no button; used by the automation below
 
@@ -78,7 +84,7 @@ rf_remote:                        # This component: one entry per physical remot
         - id: up_hold
           start: { code: 0x46, frames: 10 }
           loop: { code: 0xC6 }
-          button: { name: Living room Up (hold), duration: 1.5s }
+          button: { name: Up (hold), duration: 1.5s }
         - id: down_hold
           start: { code: 0x48, frames: 10 }
           loop: { code: 0xC8 }      # no button; used by the automation below
@@ -89,7 +95,8 @@ rf_remote:                        # This component: one entry per physical remot
 # step decides which remote is sent.
 button:
   - platform: template
-    name: Living room dim
+    name: Dim
+    device_id: living_room_light_device   # show it next to the remote's other buttons
     on_press:
       - rf_remote.send: { remote: living_room_light, command: center }
       - rf_remote.send: { remote: living_room_light, command: down_hold, duration: 1.5s }

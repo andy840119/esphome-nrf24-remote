@@ -45,7 +45,7 @@ packages:                         # ESPHome built-in: include YAML from outside 
       - path: remotes/xn297-light-UEV250.yaml
         vars:                     # variables listed at the top of xn297-light-UEV250.yaml
           remote_id: living_room_light
-          name: Living room
+          name: Living room light   # name of the device in Home Assistant
           payload_prefix: "42 4B 72 00 07 4E 00"   # replace with your remote's bytes
 
 # Optional: change something that is not a variable with !extend (ESPHome built-in).
@@ -59,19 +59,22 @@ packages:                         # ESPHome built-in: include YAML from outside 
 # Extra Home Assistant buttons for this remote.
 #
 # `button:` is an ESPHome entity type and `platform: template` means "a button whose action is
-# written here in YAML". Like every entity in this file, the buttons belong to this ESPHome device
-# (ceiling-light-bridge) in Home Assistant, next to the buttons the preset creates. They are not
-# attached to the remote; which remote is controlled is decided by `remote:` in each step.
+# written here in YAML". The preset puts its buttons on a sub-device named after `name`
+# (id: <remote_id>_device). Set the same device_id here to show these buttons on that device too;
+# without it they go to the main ESPHome device (ceiling-light-bridge). Which remote is controlled
+# is decided by `remote:` in each step, not by device_id.
 button:
   # A button for a key the preset already defines: hold "up" for 3 s.
   - platform: template
-    name: Living room brighter
+    name: Brighter
+    device_id: living_room_light_device
     on_press:
       - rf_remote.send: { remote: living_room_light, command: up_hold, duration: 3s }
 
   # A combined action: reset with the center button, then hold "down" for 1.5 s.
   - platform: template
-    name: Living room dim
+    name: Dim
+    device_id: living_room_light_device
     on_press:
       - rf_remote.send: { remote: living_room_light, command: center }
       - rf_remote.send: { remote: living_room_light, command: down_hold, duration: 1.5s }

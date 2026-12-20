@@ -19,9 +19,13 @@
 #
 # Variables:
 #   remote_id       ESPHome id of this remote                    (default: uev250_light)
-#   name            Prefix for Home Assistant entity names       (default: Ceiling light)
+#   name            Name of the Home Assistant device             (default: Ceiling light)
 #   address         XN297 address                                (default: CC:CC:CC:CC:CC)
 #   payload_prefix  payload bytes 0..6 of your remote            (default: 42 4B 72 00 07 4E 00)
+#
+# This preset creates its own ESPHome sub-device (id: <remote_id>_device), so all buttons of this
+# remote show up as a separate device in Home Assistant. Put your own template buttons for this
+# remote there too with `device_id: <remote_id>_device`.
 #
 # To change the channels or anything else, use `!extend ${remote_id}` in your own config.
 
@@ -31,8 +35,14 @@ defaults:
   address: CC:CC:CC:CC:CC
   payload_prefix: 42 4B 72 00 07 4E 00
 
+esphome:
+  devices:                                        # ESPHome built-in sub-device (needs ESPHome 2025.7+)
+    - id: ${remote_id}_device
+      name: ${name}
+
 rf_remote:
   - id: ${remote_id}
+    device_id: ${remote_id}_device                # every entity of this remote goes to that device
 
     framing:
       type: xn297
@@ -51,28 +61,28 @@ rf_remote:
       keys:                                         # short press: code = button, 2 frames
         - id: power_on
           code: 0x00
-          button: { name: "${name} On" }
+          button: { name: On }
         - id: power_off
           code: 0x01
-          button: { name: "${name} Off" }
+          button: { name: Off }
         - id: night
           code: 0x05
-          button: { name: "${name} Night light" }
+          button: { name: Night light }
         - id: up
           code: 0x06
-          button: { name: "${name} Up" }
+          button: { name: Up }
         - id: down
           code: 0x08
-          button: { name: "${name} Down" }
+          button: { name: Down }
         - id: left
           code: 0x07
-          button: { name: "${name} Left" }
+          button: { name: Left }
         - id: right
           code: 0x09
-          button: { name: "${name} Right" }
+          button: { name: Right }
         - id: center
           code: 0x0D
-          button: { name: "${name} Center" }
+          button: { name: Center }
 
       hold_keys:                                    # long press: 0x40|button x10, then 0xC0|button until released (no release signal)
         - id: up_hold
@@ -89,4 +99,4 @@ rf_remote:
           loop: { code: 0xC9 }
         # Night light and center react only once to a long press, so they have no hold key.
         # Hold keys create no Home Assistant entity; add one with !extend if needed:
-        #   button: { name: "Up (hold)", duration: 1.5s }
+        #   button: { name: Up (hold), duration: 1.5s }

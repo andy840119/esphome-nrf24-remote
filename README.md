@@ -132,9 +132,15 @@ packages:                         # ESPHome built-in: include YAML files from ou
       - path: remotes/xn297-light-UEV250.yaml
         vars:                     # Variables defined by xn297-light-UEV250.yaml. Each preset
           remote_id: living_room_light   # lists its own variables at the top of the file, and
-          name: Living room light        # they can differ between presets.
+          name: Living room light        # they can differ between presets. name = HA device name.
           payload_prefix: "42 4B 72 00 07 4E 00"   # from your sniffer capture
 ```
+
+**One Home Assistant device per remote:** each preset creates an ESPHome
+[sub-device](https://esphome.io/blog/2025/07/16/esphome-2025-7/) (ESPHome 2025.7+) with the id
+`<remote_id>_device` and puts all of its buttons there. With several remotes on one ESP32, each
+remote shows up as its own device in Home Assistant instead of all buttons being mixed together
+under the ESP32.
 
 **Why the radio block is called `rf_remote_nrf24` and not `nrf24`:** ESPHome component names are
 global, and an external component replaces any other component with the same name, including a
@@ -163,8 +169,15 @@ Full example: [`examples/uev250-ceiling-light-with-template.yaml`](examples/uev2
 Use this when your remote is not in [`remotes/`](remotes/).
 
 ```yaml
+esphome:
+  devices:                          # ESPHome built-in sub-devices: one Home Assistant device each
+    - id: my_remote_device
+      name: My remote
+
 rf_remote:                          # This component: one entry per physical remote
   - id: my_remote
+    device_id: my_remote_device     # optional: all entities of this remote go to that device.
+                                    # Without it they are mixed in with the main ESPHome device.
 
     framing:                        # How bytes go on the air
       type: xn297
@@ -247,6 +260,7 @@ is done, so the steps run in order.
 button:                             # ESPHome built-in entity type
   - platform: template              # ESPHome built-in: a button whose action you write yourself
     name: Living room 30%
+    device_id: living_room_light_device   # optional: show it on the remote's device
     on_press:                       # ESPHome built-in: runs the steps below in order
       - rf_remote.send: { remote: living_room_light, command: center }
       - rf_remote.send: { remote: living_room_light, command: down_hold, duration: 1.5s }
