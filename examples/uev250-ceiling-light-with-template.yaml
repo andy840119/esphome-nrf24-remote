@@ -4,6 +4,12 @@
 
 esphome:
   name: ceiling-light-bridge
+  # Sub-devices (ESPHome 2025.7+). If this ESPHome device controls several remotes, give each one
+  # a device id and name, so each remote shows up as its own device in Home Assistant.
+  # Without this, the buttons of every remote are mixed together under ceiling-light-bridge.
+  devices:
+    - id: living_room_light_device
+      name: Light in the living room
 
 esp32:
   board: esp32dev
@@ -45,7 +51,8 @@ packages:                         # ESPHome built-in: include YAML from outside 
       - path: remotes/xn297-light-UEV250.yaml
         vars:                     # variables listed at the top of xn297-light-UEV250.yaml
           remote_id: living_room_light
-          name: Living room light   # name of the device in Home Assistant
+          device_id: living_room_light_device   # optional: the sub-device above (default: none)
+          name_prefix: ""                       # HA already shows the device name, so no prefix
           payload_prefix: "42 4B 72 00 07 4E 00"   # replace with your remote's bytes
 
 # Optional: change something that is not a variable with !extend (ESPHome built-in).
@@ -59,9 +66,8 @@ packages:                         # ESPHome built-in: include YAML from outside 
 # Extra Home Assistant buttons for this remote.
 #
 # `button:` is an ESPHome entity type and `platform: template` means "a button whose action is
-# written here in YAML". The preset puts its buttons on a sub-device named after `name`
-# (id: <remote_id>_device). Set the same device_id here to show these buttons on that device too;
-# without it they go to the main ESPHome device (ceiling-light-bridge). Which remote is controlled
+# written here in YAML". Set the same device_id as the preset to show these buttons next to the
+# preset's buttons; without it they go to the main ESPHome device (ceiling-light-bridge). Which remote is controlled
 # is decided by `remote:` in each step, not by device_id.
 button:
   # A button for a key the preset already defines: hold "up" for 3 s.

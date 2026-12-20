@@ -82,10 +82,12 @@ esphome-nrf24-remote/
 │   └── xn297-light-UEV250.yaml
 ├── examples/               # Complete device configs
 ├── LICENSE                 # GPL-3.0
-└── docs/                   # Protocol notes, wiring, design
+├── docs/
+│   └── design-decisions.md # Why the design is the way it is
+└── AGENTS.md               # Notes for coding agents
 ```
 
-`components/` and `docs/` are not created yet.
+`components/` is not created yet.
 
 ## Wiring
 
@@ -112,6 +114,12 @@ They contain everything about a remote model; you only pass what differs for you
 (usually the ID bytes from your sniffer capture).
 
 ```yaml
+esphome:
+  name: rf-bridge
+  devices:                        # ESPHome built-in sub-devices (2025.7+): with several remotes on
+    - id: living_room_light_device   # one ESP32, give each its own Home Assistant device
+      name: Light in the living room
+
 external_components:              # ESPHome built-in: load this component from GitHub
   - source: github://andy840119/esphome-nrf24-remote
 
@@ -132,15 +140,15 @@ packages:                         # ESPHome built-in: include YAML files from ou
       - path: remotes/xn297-light-UEV250.yaml
         vars:                     # Variables defined by xn297-light-UEV250.yaml. Each preset
           remote_id: living_room_light   # lists its own variables at the top of the file, and
-          name: Living room light        # they can differ between presets. name = HA device name.
+          device_id: living_room_light_device   # they can differ between presets.
           payload_prefix: "42 4B 72 00 07 4E 00"   # from your sniffer capture
 ```
 
-**One Home Assistant device per remote:** each preset creates an ESPHome
-[sub-device](https://esphome.io/blog/2025/07/16/esphome-2025-7/) (ESPHome 2025.7+) with the id
-`<remote_id>_device` and puts all of its buttons there. With several remotes on one ESP32, each
-remote shows up as its own device in Home Assistant instead of all buttons being mixed together
-under the ESP32.
+**One Home Assistant device per remote:** declare an ESPHome
+[sub-device](https://esphome.io/blog/2025/07/16/esphome-2025-7/) (ESPHome 2025.7+) and pass its id
+as the preset's `device_id` variable. All buttons of that remote then show up as their own device
+in Home Assistant. `device_id` is optional; without it, the buttons of every remote are mixed
+together under the ESP32.
 
 **Why the radio block is called `rf_remote_nrf24` and not `nrf24`:** ESPHome component names are
 global, and an external component replaces any other component with the same name, including a
