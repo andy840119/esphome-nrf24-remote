@@ -6,23 +6,26 @@
 esphome:
   name: ceiling-light-bridge
 
-esp32:                            # ESPHome built-in
+esp32:
   board: esp32dev
   framework:
     type: esp-idf
 
-logger:                           # ESPHome built-in
+logger:
 
-api:                              # ESPHome built-in: connection to Home Assistant
+api:
 
-ota:                              # ESPHome built-in
+ota:
   - platform: esphome
 
-wifi:                             # ESPHome built-in
+wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-external_components:              # ESPHome built-in: load this component from GitHub
+# ESPHome built-in: download this component from GitHub and make its blocks
+# (nrf24, rf_remote) available in this file. Pin a version with @<tag or branch>,
+# e.g. github://andy840119/esphome-nrf24-remote@v1.0.0
+external_components:
   - source: github://andy840119/esphome-nrf24-remote
 
 spi:                              # ESPHome built-in: SPI bus for the radio module
@@ -33,6 +36,8 @@ spi:                              # ESPHome built-in: SPI bus for the radio modu
 nrf24:                            # This component: the radio module (one per device, no id needed)
   cs_pin: GPIO5
   ce_pin: GPIO4
+  # pa_level: max                 # optional, transmit power: min / low / high / max (default max).
+                                  # Lower it only if the module resets or is unstable.
 
 rf_remote:                        # This component: one entry per physical remote
   - id: living_room_light
@@ -42,11 +47,13 @@ rf_remote:                        # This component: one entry per physical remot
       address: CC:CC:CC:CC:CC     # "addr" in the sniffer output
       data_rate: 1mbps
       channels: [8]               # channels seen by the sniffer's learn command
+      # scrambled: true           # optional, xn297 only (default true)
 
     payload:                      # the 10 payload bytes
       format: "42 4B 72 00 07 4E 00 {code} {seq} {sum}"
       frame_interval: 90ms        # how often the sequence number changes
       checksum: { type: sum8, from: 0, to: 8 }
+      # seq: { start: 0, step: 1, persist: false }   # optional sequence counter settings
 
     keys:                         # short presses ("KEY 06" in the sniffer)
       - id: power_on
@@ -75,7 +82,10 @@ rf_remote:                        # This component: one entry per physical remot
         repeat: { code: 0xC8 }
         duration: 1.5s            # no button; used by the automation below
 
-button:                           # ESPHome built-in
+# Extra Home Assistant buttons. `platform: template` means "a button whose action is written
+# here in YAML". All buttons belong to this ESPHome device in Home Assistant; `remote:` in each
+# step decides which remote is sent.
+button:
   - platform: template
     name: Living room dim
     on_press:

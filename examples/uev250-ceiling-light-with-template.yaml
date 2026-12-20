@@ -5,23 +5,26 @@
 esphome:
   name: ceiling-light-bridge
 
-esp32:                            # ESPHome built-in
+esp32:
   board: esp32dev
   framework:
     type: esp-idf
 
-logger:                           # ESPHome built-in
+logger:
 
-api:                              # ESPHome built-in: connection to Home Assistant
+api:
 
-ota:                              # ESPHome built-in
+ota:
   - platform: esphome
 
-wifi:                             # ESPHome built-in
+wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-external_components:              # ESPHome built-in: load this component from GitHub
+# ESPHome built-in: download this component from GitHub and make its blocks
+# (nrf24, rf_remote) available in this file. Pin a version with @<tag or branch>,
+# e.g. github://andy840119/esphome-nrf24-remote@v1.0.0
+external_components:
   - source: github://andy840119/esphome-nrf24-remote
 
 spi:                              # ESPHome built-in: SPI bus for the radio module
@@ -32,6 +35,8 @@ spi:                              # ESPHome built-in: SPI bus for the radio modu
 nrf24:                            # This component: the radio module (one per device, no id needed)
   cs_pin: GPIO5
   ce_pin: GPIO4
+  # pa_level: max                 # optional, transmit power: min / low / high / max (default max).
+                                  # Lower it only if the module resets or is unstable.
 
 packages:                         # ESPHome built-in: include YAML from outside this file
   living_room:
@@ -43,14 +48,28 @@ packages:                         # ESPHome built-in: include YAML from outside 
           name: Living room
           payload_prefix: "42 4B 72 00 07 4E 00"   # replace with your remote's bytes
 
-# Change something that is not a variable with !extend (ESPHome built-in), e.g. the channels.
-rf_remote:
-  - id: !extend living_room_light
-    framing:
-      channels: [8, 23]
+# Optional: change something that is not a variable with !extend (ESPHome built-in).
+# Normally not needed: every UEV250 remote should use the same channels, so only do this if the
+# preset turns out to be wrong for your lamp.
+# rf_remote:
+#   - id: !extend living_room_light
+#     framing:
+#       channels: [8, 23]
 
-# A combined action: reset with the center button, then hold "down" for 1.5 s.
-button:                           # ESPHome built-in
+# Extra Home Assistant buttons for this remote.
+#
+# `button:` is an ESPHome entity type and `platform: template` means "a button whose action is
+# written here in YAML". Like every entity in this file, the buttons belong to this ESPHome device
+# (ceiling-light-bridge) in Home Assistant, next to the buttons the preset creates. They are not
+# attached to the remote; which remote is controlled is decided by `remote:` in each step.
+button:
+  # A button for a key the preset already defines: hold "up" for 3 s.
+  - platform: template
+    name: Living room brighter
+    on_press:
+      - rf_remote.send: { remote: living_room_light, key: up_hold, duration: 3s }
+
+  # A combined action: reset with the center button, then hold "down" for 1.5 s.
   - platform: template
     name: Living room dim
     on_press:
