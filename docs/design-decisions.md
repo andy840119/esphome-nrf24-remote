@@ -97,6 +97,13 @@ Each item says what was decided and why, so later changes do not undo it by acci
   control several remotes.
 - There is no serial console for commands in ESPHome. Debugging goes through the logger; manual
   testing through API actions and buttons.
+- No API action is registered automatically. Users add `api: actions:` that call
+  `rf_remote.send` (`command` and `duration` are templatable), which keeps the API surface explicit.
+- Sub-devices need `relation: via` (ESPHome requires a relation; `via` means a separate device
+  reached through this node, which matches an RF-controlled light).
+- XN297 on nRF24: the radio's TX address is `55 55 55` with CRC off; the payload starts with
+  `55 55 71 0F 55` followed by the scrambled XN297 address, payload and CRC. Same layout as the
+  sniffer's verified `send` command, so the receiver sees a normal preamble and sync word.
 
 ## Presets
 

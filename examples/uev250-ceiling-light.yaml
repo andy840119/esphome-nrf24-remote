@@ -10,6 +10,7 @@ esphome:
   devices:
     - id: living_room_light_device
       name: Living room light
+      relation: via   # required by ESPHome: a separate device reached through this node
 
 esp32:
   board: esp32dev

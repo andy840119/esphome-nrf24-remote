@@ -4,8 +4,8 @@ An [ESPHome](https://esphome.io) external component that turns an ESP32 plus a c
 nRF24L01+ module into a clone of your proprietary 2.4 GHz remote controls (ceiling lights,
 fans, and similar), so they can be controlled from Home Assistant.
 
-> **Status: design draft.** This README describes the planned structure and YAML format.
-> Nothing is implemented yet; the configuration below may still change.
+> **Status: early implementation.** The component compiles with ESPHome 2026.12 (ESP32-C3,
+> ESP-IDF) but has not been tested on real hardware yet. The configuration may still change.
 
 ## How it works
 
@@ -119,6 +119,7 @@ esphome:
   devices:                        # ESPHome built-in sub-devices (2025.7+): with several remotes on
     - id: living_room_light_device   # one ESP32, give each its own Home Assistant device
       name: Light in the living room
+      relation: via               # required: a separate device reached through this ESP32
 
 external_components:              # ESPHome built-in: load this component from GitHub
   - source: github://andy840119/esphome-nrf24-remote
@@ -181,6 +182,7 @@ esphome:
   devices:                          # ESPHome built-in sub-devices: one Home Assistant device each
     - id: my_remote_device
       name: My remote
+      relation: via
 
 rf_remote:                          # This component: one entry per physical remote
   - id: my_remote
@@ -281,9 +283,20 @@ button:                             # ESPHome built-in entity type
 ```
 
 `command` is the id of any key or hold key of that remote. `duration` is required for hold
-keys and ignored for short keys. The same action is exposed to Home Assistant through the native
-API (`esphome.<device>_rf_remote_send` with `remote`, `command`, `duration`), so Home Assistant
-automations can call it without creating buttons.
+keys and ignored for short keys. `command` and `duration` accept lambdas, so Home Assistant
+automations can call any command through an ESPHome API action without creating buttons:
+
+```yaml
+api:
+  actions:                          # ESPHome built-in: shows up as esphome.<device>_send_living_room
+    - action: send_living_room
+      variables: { command: string, duration_ms: int }
+      then:
+        - rf_remote.send:
+            remote: living_room_light
+            command: !lambda "return command;"
+            duration: !lambda "return duration_ms;"
+```
 
 ## Limitations
 
