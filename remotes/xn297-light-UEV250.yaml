@@ -73,23 +73,19 @@ rf_remote:
         code: 0x0D
         button: { name: "${name} Center" }
 
-    hold_keys:                                    # long press: 0x40|button x10, then 0xC0|button
+    hold_keys:                                    # long press: 0x40|button x10, then 0xC0|button until released (no release signal)
       - id: up_hold
         start: { code: 0x46, frames: 10 }
-        repeat: { code: 0xC6 }
-        duration: 1.5s
+        loop: { code: 0xC6 }
       - id: down_hold
         start: { code: 0x48, frames: 10 }
-        repeat: { code: 0xC8 }
-        duration: 1.5s
+        loop: { code: 0xC8 }
       - id: left_hold
         start: { code: 0x47, frames: 10 }
-        repeat: { code: 0xC7 }
-        duration: 1.5s
+        loop: { code: 0xC7 }
       - id: right_hold
         start: { code: 0x49, frames: 10 }
-        repeat: { code: 0xC9 }
-        duration: 1.5s
+        loop: { code: 0xC9 }
       # Night light and center react only once to a long press, so they have no hold key.
       # Hold keys create no Home Assistant entity; add one with !extend if needed:
-      #   button: { name: "Up (hold)" }
+      #   button: { name: "Up (hold)", duration: 1.5s }

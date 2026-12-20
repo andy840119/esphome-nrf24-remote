@@ -179,6 +179,8 @@ rf_remote:                          # This component: one entry per physical rem
       seq: { start: 0, step: 1, persist: false }
       checksum: { type: sum8, from: 0, to: 8 }   # sum8 / xor8 / none
 
+    max_hold: 10s                   # optional safety limit for any hold on this remote (default 10s)
+
     keys:                           # Short presses: sent once
       - id: up
         code: 0x06                  # value of {code}
@@ -186,11 +188,11 @@ rf_remote:                          # This component: one entry per physical rem
         button: { name: Up }        # optional: creates a Home Assistant button
 
     hold_keys:                      # Long presses: no Home Assistant entity unless asked for
-      - id: up_hold
-        start: { code: 0x46, frames: 10 }   # sent first ("long press detected")
-        repeat: { code: 0xC6 }               # then sent until the hold ends
-        duration: 1.5s              # default hold time
-        button: { name: Up (hold) } # optional: a button that holds for `duration`
+      - id: up_hold                 # start / loop / end are each optional, at least one is needed
+        start: { code: 0x46, frames: 10 }   # sent when the hold begins ("long press detected")
+        loop:  { code: 0xC6 }               # sent again and again until the hold time is over
+        # end: { code: 0x00, frames: 2 }    # sent when the hold ends, for remotes with a release signal
+        button: { name: Up (hold), duration: 1.5s }   # optional: a button that holds for 1.5 s
 ```
 
 Full example: [`examples/uev250-ceiling-light.yaml`](examples/uev250-ceiling-light.yaml)
@@ -199,7 +201,7 @@ Placeholders in `payload.format`:
 
 | Placeholder | Meaning |
 |---|---|
-| `{code}` | The code of the key being sent (for hold keys: `start` code, then `repeat` code) |
+| `{code}` | The code of the key being sent (for hold keys: the `start`, `loop` or `end` code) |
 | `{seq}` | Sequence counter, one byte |
 | `{sum}` | Checksum as configured in `checksum` |
 
@@ -213,10 +215,19 @@ KEY 46   long press detected
 KEY C6   still holding
 ```
 
-Home Assistant buttons only have a "pressed" event, never "released", so Home Assistant cannot
-hold a key. A hold key is therefore always sent for a fixed `duration`. By default it creates no
-entity; use it from automations, or add `button:` to get a Home Assistant button that holds for
-`duration`.
+Remotes signal a hold in different ways, which is why a hold key has three optional phases:
+
+| Remote behaviour | Hold key |
+|---|---|
+| One code first, then another code until release (UEV250) | `start` + `loop` |
+| The same code over and over until release | `loop` |
+| One or two packets on press, a release packet on release | `start` + `end` |
+
+How long to hold is decided by whoever sends the key, not by the remote definition: a `button:`
+gets a `duration`, and `rf_remote.send` takes a `duration` (required for hold keys). Home
+Assistant buttons only have a "pressed" event, never "released", so a hold always runs for a
+fixed time. `max_hold` on the remote caps every hold, so a wrong value from an automation cannot
+keep the radio busy.
 
 The `button:` option inside a key is defined by this component. It creates a standard ESPHome
 `button` entity, which shows up in Home Assistant like any other button.
@@ -242,7 +253,7 @@ button:                             # ESPHome built-in entity type
       - rf_remote.send: { remote: bedroom_light, key: power_off }
 ```
 
-`duration` only applies to hold keys and overrides their default. The same action is exposed to
+`duration` is required for hold keys and ignored for short keys. The same action is exposed to
 Home Assistant through the native API (`esphome.<device>_rf_remote_send` with `remote`, `key`,
 `duration`), so Home Assistant automations can call it without creating buttons.
 

@@ -55,6 +55,8 @@ rf_remote:                        # This component: one entry per physical remot
       checksum: { type: sum8, from: 0, to: 8 }
       # seq: { start: 0, step: 1, persist: false }   # optional sequence counter settings
 
+    # max_hold: 10s               # optional: longest allowed hold on this remote (default 10s)
+
     keys:                         # short presses ("KEY 06" in the sniffer)
       - id: power_on
         code: 0x00
@@ -74,13 +76,12 @@ rf_remote:                        # This component: one entry per physical remot
     hold_keys:                    # long presses ("KEY 46" then "KEY C6" in the sniffer)
       - id: up_hold
         start: { code: 0x46, frames: 10 }
-        repeat: { code: 0xC6 }
-        duration: 1.5s
-        button: { name: Living room Up (hold) }
+        loop: { code: 0xC6 }
+        button: { name: Living room Up (hold), duration: 1.5s }
       - id: down_hold
         start: { code: 0x48, frames: 10 }
-        repeat: { code: 0xC8 }
-        duration: 1.5s            # no button; used by the automation below
+        loop: { code: 0xC8 }      # no button; used by the automation below
+        # end: { code: 0x00, frames: 2 }   # optional release signal; the UEV250 has none
 
 # Extra Home Assistant buttons. `platform: template` means "a button whose action is written
 # here in YAML". All buttons belong to this ESPHome device in Home Assistant; `remote:` in each
