@@ -1,0 +1,52 @@
+# Example: ESP32 + nRF24L01+ controlling one Everlight UEV250 ceiling light.
+# Design draft: the component is not implemented yet.
+
+esphome:
+  name: ceiling-light-bridge
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://andy840119/esphome-nrf24-remote
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+nrf24:
+  id: radio
+  cs_pin: GPIO5
+  ce_pin: GPIO4
+
+packages:
+  living_room:
+    url: https://github.com/andy840119/esphome-nrf24-remote
+    files:
+      - path: remotes/xn297-light-UEV250.yaml
+        vars:
+          remote_id: living_room_light
+          name: Living room
+          payload_prefix: "42 4B 72 00 07 4E 00"   # replace with your remote's bytes
+
+# A combined action: reset with the center button, then hold "down" for 1.5 s.
+button:
+  - platform: template
+    name: Living room dim
+    on_press:
+      - rf_remote.send: { remote: living_room_light, key: center }
+      - rf_remote.send: { remote: living_room_light, key: down, press: hold, duration: 1.5s }

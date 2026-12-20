@@ -1,0 +1,75 @@
+# Remote presets
+
+Each file in this folder describes one remote model as an
+[ESPHome package](https://esphome.io/components/packages/). Users include the file and only
+override what differs for their own remote. See [Option A](../README.md#option-a-use-a-preset-and-override-a-few-values)
+in the main README for how to use a preset.
+
+## Available presets
+
+| File | Product | Remote chip | Status |
+|---|---|---|---|
+| [`xn297-light-UEV250.yaml`](xn297-light-UEV250.yaml) | Everlight (億光) UEV250 ceiling light | Panchip PAN125C5V (XN297) | Captured, sending verified with the nRF52840 sniffer; not yet tested with nRF24 |
+
+## Naming
+
+```
+<ic>-<purpose>-<model>.yaml
+```
+
+| Part | Meaning | Example |
+|---|---|---|
+| `<ic>` | The on-air protocol family of the **original remote**, which is also the `framing.type` value. Lowercase. Not the module connected to the ESP32. | `xn297` |
+| `<purpose>` | What the remote controls. Must be listed in [`purposes.md`](purposes.md). | `light` |
+| `<model>` | Product model as printed on the product or box, keeping its original letters and case. Use `-` instead of spaces. | `UEV250` |
+
+Example: `xn297-light-UEV250.yaml`.
+
+If two brands use the same model number, put the brand before the model: `xn297-light-Everlight-UEV250.yaml`.
+If the product has no model number, use `<brand>-<short name>` instead, for example `xn297-fan-Acme-ceiling52`.
+
+## Adding a remote
+
+1. **Capture the remote.** For XN297 remotes, use
+   [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer): run `learn`, press
+   every button with both a short and a long press, then `export`. Write down:
+   - address, payload length and the fixed payload bytes
+   - which byte is the key code, the sequence number and the checksum
+   - the key code of every button, and how a long press changes it
+   - the channels the remote uses and the time between sequence numbers
+2. **Copy an existing preset** with the same `<ic>` and rename it by the rules above.
+3. **Fill in the header comment**: product, where it is sold, remote chip, what is confirmed and
+   what is a guess, and the list of variables.
+4. **Put per-remote values in variables** (`defaults:`), and everything that is the same for
+   every remote of this model in the body. If you only have one remote, you cannot know which
+   bytes are per-remote; say so in the header and make the ID bytes a variable.
+5. **Use the shared key names** below where they fit, so automations read the same across
+   presets.
+6. **Test** with an ESP32 + nRF24 module: every key, click and hold. Record the result in the
+   status column above.
+7. Open a pull request that adds the file and a row to the table above (and to
+   [`purposes.md`](purposes.md) if you need a new purpose).
+
+### Shared key names
+
+| Key id | Meaning |
+|---|---|
+| `power_on`, `power_off`, `power_toggle` | Power |
+| `night` | Night light |
+| `brightness_up`, `brightness_down` | Brightness |
+| `warmer`, `cooler` | Colour temperature |
+| `up`, `down`, `left`, `right`, `center` | Direction pad, when the function is not printed on the remote |
+| `speed_1` … `speed_n`, `speed_up`, `speed_down` | Fan speed |
+| `timer` | Timer |
+
+Use lowercase with `_` for anything else, and describe what the button does when it is known.
+
+### Variables every preset should accept
+
+| Variable | Meaning |
+|---|---|
+| `remote_id` | ESPHome id of this remote |
+| `name` | Prefix for entity names in Home Assistant |
+| `radio_id` | id of the radio module to send with |
+
+Add model-specific variables (address, ID bytes, channels) as needed.
