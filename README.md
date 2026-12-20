@@ -17,7 +17,7 @@ the same on-air format can act as a second remote.
 
 This component splits that job into layers:
 
-1. **Radio** (`nrf24:`): drives the transceiver module over SPI and queues transmissions.
+1. **Radio** (`rf_remote_nrf24:`): drives the transceiver module over SPI and queues transmissions.
 2. **Framing** (per remote, for example `xn297`): converts the packet into what the original chip
    puts on the air (sync word, bit order, scrambling, CRC), done in software.
 3. **Remote** (`rf_remote:`): what one physical remote sends: its address, payload format,
@@ -40,7 +40,7 @@ chips can be added to the right group later.
 
 ### 1. nRF24L01+ and register-compatible clones
 
-Same register map and on-air format. These use the `nrf24` radio as-is.
+Same register map and on-air format. These use the `rf_remote_nrf24` radio as-is.
 
 | Chip | Status | Notes |
 |---|---|---|
@@ -51,7 +51,7 @@ Same register map and on-air format. These use the `nrf24` radio as-is.
 ### 2. Partially compatible
 
 nRF24-style chips that need extra initialisation or have register differences. They would reuse
-most of the `nrf24` driver with a chip-specific option.
+most of the `rf_remote_nrf24` driver with a chip-specific option.
 
 | Chip | Status | Notes |
 |---|---|---|
@@ -60,7 +60,7 @@ most of the `nrf24` driver with a chip-specific option.
 ### 3. Other 2.4 GHz chips with a similar packet structure
 
 Different register map, but the same idea (sync word, address, payload, CRC). Each would get its
-own radio driver next to `nrf24`, and the framing / remote layers stay the same.
+own radio driver next to `rf_remote_nrf24`, and the framing / remote layers stay the same.
 
 | Chip | Status | Notes |
 |---|---|---|
@@ -73,7 +73,7 @@ If most supported chips end up outside group 1, the project may be renamed.
 ```
 esphome-nrf24-remote/
 ├── components/
-│   ├── nrf24/              # Radio driver: SPI, CE pin, init, non-blocking TX queue
+│   ├── rf_remote_nrf24/    # Radio driver: SPI, CE pin, init, non-blocking TX queue
 │   └── rf_remote/          # Remotes, keys, hold keys, HA entities, actions
 │       └── framing/        # On-air formats (xn297, ...)
 ├── remotes/                # Ready-made remote presets (ESPHome packages)
@@ -96,8 +96,8 @@ esphome-nrf24-remote/
 | SCK | GPIO18 | `spi: clk_pin` |
 | MOSI | GPIO23 | `spi: mosi_pin` |
 | MISO | GPIO19 | `spi: miso_pin` |
-| CSN | GPIO5 | `nrf24: cs_pin` |
-| CE | GPIO4 | `nrf24: ce_pin` |
+| CSN | GPIO5 | `rf_remote_nrf24: cs_pin` |
+| CE | GPIO4 | `rf_remote_nrf24: ce_pin` |
 | IRQ | not used | |
 
 ## Configuration
@@ -120,10 +120,10 @@ spi:                              # ESPHome built-in: the SPI bus the radio modu
   mosi_pin: GPIO23
   miso_pin: GPIO19
 
-nrf24:                            # This component: the radio module.
-  cs_pin: GPIO5                   # The block name is the chip family. nrf24 also covers the
+rf_remote_nrf24:                  # This component: the radio module. The block name is
+  cs_pin: GPIO5                   # rf_remote_<chip family>; nrf24 also covers the
   ce_pin: GPIO4                   # register-compatible clones (see Supported chips). Other chip
-                                  # families will get their own block name here, e.g. `cc2500:`.
+                                  # families get their own block, e.g. `rf_remote_cc2500:`.
 
 packages:                         # ESPHome built-in: include YAML files from outside this file,
   living_room:                    # here a preset from this repository on GitHub. The name
@@ -136,10 +136,15 @@ packages:                         # ESPHome built-in: include YAML files from ou
           payload_prefix: "42 4B 72 00 07 4E 00"   # from your sniffer capture
 ```
 
-**Why there is no `id` on `nrf24`:** a remote finds the radio automatically when the device has
-only one, which is the normal case. Two modules of the same chip on one board are not supported.
+**Why the radio block is called `rf_remote_nrf24` and not `nrf24`:** ESPHome component names are
+global, and an external component replaces any other component with the same name, including a
+built-in one. A generic name like `nrf24` could clash with another library, so every block of
+this component starts with `rf_remote`.
+
+**Why there is no `id` on `rf_remote_nrf24`:** a remote finds the radio automatically when the
+device has only one, which is the normal case. Two modules of the same chip on one board are not supported.
 The `radio:` option on a remote only becomes necessary if a later version supports mixing chip
-families (for example one `nrf24` and one `cc2500`) on the same device.
+families (for example one `rf_remote_nrf24` and one `rf_remote_cc2500`) on the same device.
 
 To change something that is not a variable, use ESPHome's built-in `!extend` on the remote's ID,
 or `!remove` to drop an entity:
