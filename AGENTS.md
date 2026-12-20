@@ -17,8 +17,9 @@ the conclusions behind the current design; do not reverse them without asking th
 
 ## Status
 
-Design only. `components/` does not exist yet. The YAML in README, `remotes/` and `examples/`
-describes the planned interface and has not been validated by ESPHome.
+First implementation in `components/rf_remote` (core, XN297 framing, TX queue, button, action)
+and `components/rf_remote_nrf24` (radio driver). It compiles with ESPHome 2026.12 on ESP32-C3
+(ESP-IDF). Not yet verified on hardware.
 
 ## Related repositories
 

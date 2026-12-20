@@ -1,7 +1,7 @@
 # Example: your remote is not in remotes/, so define it directly in your own config.
 # Values below are from a UEV250 remote captured with
 # https://github.com/andy840119/UEV250-xn297-sniffer; replace them with your own capture.
-# Design draft: the component is not implemented yet.
+# Compiles with ESPHome 2026.12; not yet tested on hardware.
 
 esphome:
   name: ceiling-light-bridge
@@ -10,6 +10,7 @@ esphome:
   devices:
     - id: living_room_light_device
       name: Living room light
+      relation: via   # required by ESPHome: a separate device reached through this node
 
 esp32:
   board: esp32dev
