@@ -47,45 +47,46 @@ rf_remote:
       seq: { start: 0, step: 1, persist: false }   # the lamp does not check the sequence
       checksum: { type: sum8, from: 0, to: 8 }
 
-    keys:                                         # short press: code = button, 2 frames
-      - id: power_on
-        code: 0x00
-        button: { name: "${name} On" }
-      - id: power_off
-        code: 0x01
-        button: { name: "${name} Off" }
-      - id: night
-        code: 0x05
-        button: { name: "${name} Night light" }
-      - id: up
-        code: 0x06
-        button: { name: "${name} Up" }
-      - id: down
-        code: 0x08
-        button: { name: "${name} Down" }
-      - id: left
-        code: 0x07
-        button: { name: "${name} Left" }
-      - id: right
-        code: 0x09
-        button: { name: "${name} Right" }
-      - id: center
-        code: 0x0D
-        button: { name: "${name} Center" }
+    commands:
+      keys:                                         # short press: code = button, 2 frames
+        - id: power_on
+          code: 0x00
+          button: { name: "${name} On" }
+        - id: power_off
+          code: 0x01
+          button: { name: "${name} Off" }
+        - id: night
+          code: 0x05
+          button: { name: "${name} Night light" }
+        - id: up
+          code: 0x06
+          button: { name: "${name} Up" }
+        - id: down
+          code: 0x08
+          button: { name: "${name} Down" }
+        - id: left
+          code: 0x07
+          button: { name: "${name} Left" }
+        - id: right
+          code: 0x09
+          button: { name: "${name} Right" }
+        - id: center
+          code: 0x0D
+          button: { name: "${name} Center" }
 
-    hold_keys:                                    # long press: 0x40|button x10, then 0xC0|button until released (no release signal)
-      - id: up_hold
-        start: { code: 0x46, frames: 10 }
-        loop: { code: 0xC6 }
-      - id: down_hold
-        start: { code: 0x48, frames: 10 }
-        loop: { code: 0xC8 }
-      - id: left_hold
-        start: { code: 0x47, frames: 10 }
-        loop: { code: 0xC7 }
-      - id: right_hold
-        start: { code: 0x49, frames: 10 }
-        loop: { code: 0xC9 }
-      # Night light and center react only once to a long press, so they have no hold key.
-      # Hold keys create no Home Assistant entity; add one with !extend if needed:
-      #   button: { name: "Up (hold)", duration: 1.5s }
+      hold_keys:                                    # long press: 0x40|button x10, then 0xC0|button until released (no release signal)
+        - id: up_hold
+          start: { code: 0x46, frames: 10 }
+          loop: { code: 0xC6 }
+        - id: down_hold
+          start: { code: 0x48, frames: 10 }
+          loop: { code: 0xC8 }
+        - id: left_hold
+          start: { code: 0x47, frames: 10 }
+          loop: { code: 0xC7 }
+        - id: right_hold
+          start: { code: 0x49, frames: 10 }
+          loop: { code: 0xC9 }
+        # Night light and center react only once to a long press, so they have no hold key.
+        # Hold keys create no Home Assistant entity; add one with !extend if needed:
+        #   button: { name: "Up (hold)", duration: 1.5s }

@@ -57,31 +57,32 @@ rf_remote:                        # This component: one entry per physical remot
 
     # max_hold: 10s               # optional: longest allowed hold on this remote (default 10s)
 
-    keys:                         # short presses ("KEY 06" in the sniffer)
-      - id: power_on
-        code: 0x00
-        button: { name: Living room On }
-      - id: power_off
-        code: 0x01
-        button: { name: Living room Off }
-      - id: up
-        code: 0x06
-        button: { name: Living room Up }
-      - id: down
-        code: 0x08
-        button: { name: Living room Down }
-      - id: center
-        code: 0x0D                # no button; used by the automation below
+    commands:
+      keys:                         # short presses ("KEY 06" in the sniffer)
+        - id: power_on
+          code: 0x00
+          button: { name: Living room On }
+        - id: power_off
+          code: 0x01
+          button: { name: Living room Off }
+        - id: up
+          code: 0x06
+          button: { name: Living room Up }
+        - id: down
+          code: 0x08
+          button: { name: Living room Down }
+        - id: center
+          code: 0x0D                # no button; used by the automation below
 
-    hold_keys:                    # long presses ("KEY 46" then "KEY C6" in the sniffer)
-      - id: up_hold
-        start: { code: 0x46, frames: 10 }
-        loop: { code: 0xC6 }
-        button: { name: Living room Up (hold), duration: 1.5s }
-      - id: down_hold
-        start: { code: 0x48, frames: 10 }
-        loop: { code: 0xC8 }      # no button; used by the automation below
-        # end: { code: 0x00, frames: 2 }   # optional release signal; the UEV250 has none
+      hold_keys:                    # long presses ("KEY 46" then "KEY C6" in the sniffer)
+        - id: up_hold
+          start: { code: 0x46, frames: 10 }
+          loop: { code: 0xC6 }
+          button: { name: Living room Up (hold), duration: 1.5s }
+        - id: down_hold
+          start: { code: 0x48, frames: 10 }
+          loop: { code: 0xC8 }      # no button; used by the automation below
+          # end: { code: 0x00, frames: 2 }   # optional release signal; the UEV250 has none
 
 # Extra Home Assistant buttons. `platform: template` means "a button whose action is written
 # here in YAML". All buttons belong to this ESPHome device in Home Assistant; `remote:` in each
@@ -90,5 +91,5 @@ button:
   - platform: template
     name: Living room dim
     on_press:
-      - rf_remote.send: { remote: living_room_light, key: center }
-      - rf_remote.send: { remote: living_room_light, key: down_hold, duration: 1.5s }
+      - rf_remote.send: { remote: living_room_light, command: center }
+      - rf_remote.send: { remote: living_room_light, command: down_hold, duration: 1.5s }

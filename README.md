@@ -21,8 +21,8 @@ This component splits that job into layers:
 2. **Framing** (per remote, for example `xn297`): converts the packet into what the original chip
    puts on the air (sync word, bit order, scrambling, CRC), done in software.
 3. **Remote** (`rf_remote:`): what one physical remote sends: its address, payload format,
-   short-press keys and long-press (hold) keys. Each button can optionally become a Home Assistant
-   entity.
+   and its commands (short-press keys, long-press hold keys). Each command can optionally become
+   a Home Assistant entity.
 
 One radio module can emulate any number of remotes. Transmissions are queued and sent one at a
 time without blocking the ESPHome main loop.
@@ -74,7 +74,7 @@ If most supported chips end up outside group 1, the project may be renamed.
 esphome-nrf24-remote/
 ├── components/
 │   ├── rf_remote_nrf24/    # Radio driver: SPI, CE pin, init, non-blocking TX queue
-│   └── rf_remote/          # Remotes, keys, hold keys, HA entities, actions
+│   └── rf_remote/          # Remotes, commands, HA entities, actions
 │       └── framing/        # On-air formats (xn297, ...)
 ├── remotes/                # Ready-made remote presets (ESPHome packages)
 │   ├── README.md           # Naming rules and how to add a remote
@@ -181,18 +181,19 @@ rf_remote:                          # This component: one entry per physical rem
 
     max_hold: 10s                   # optional safety limit for any hold on this remote (default 10s)
 
-    keys:                           # Short presses: sent once
-      - id: up
-        code: 0x06                  # value of {code}
-        frames: 2                   # optional, default 2
-        button: { name: Up }        # optional: creates a Home Assistant button
+    commands:                       # what this remote can send, grouped by type
+      keys:                           # Short presses: sent once
+        - id: up
+          code: 0x06                  # value of {code}
+          frames: 2                   # optional, default 2
+          button: { name: Up }        # optional: creates a Home Assistant button
 
-    hold_keys:                      # Long presses: no Home Assistant entity unless asked for
-      - id: up_hold                 # start / loop / end are each optional, at least one is needed
-        start: { code: 0x46, frames: 10 }   # sent when the hold begins ("long press detected")
-        loop:  { code: 0xC6 }               # sent again and again until the hold time is over
-        # end: { code: 0x00, frames: 2 }    # sent when the hold ends, for remotes with a release signal
-        button: { name: Up (hold), duration: 1.5s }   # optional: a button that holds for 1.5 s
+      hold_keys:                      # Long presses: no Home Assistant entity unless asked for
+        - id: up_hold                 # start / loop / end are each optional, at least one is needed
+          start: { code: 0x46, frames: 10 }   # sent when the hold begins ("long press detected")
+          loop:  { code: 0xC6 }               # sent again and again until the hold time is over
+          # end: { code: 0x00, frames: 2 }    # sent when the hold ends, for remotes with a release signal
+          button: { name: Up (hold), duration: 1.5s }   # optional: a button that holds for 1.5 s
 ```
 
 Full example: [`examples/uev250-ceiling-light.yaml`](examples/uev250-ceiling-light.yaml)
@@ -205,7 +206,11 @@ Placeholders in `payload.format`:
 | `{seq}` | Sequence counter, one byte |
 | `{sum}` | Checksum as configured in `checksum` |
 
-**Why short and long presses are separate lists:** many remotes send different bytes for a
+**Why commands are grouped by type:** each type sends differently. A key sends one command; a
+hold key has start / loop / end phases. More types (for example a slider that sends an absolute
+value) may be added later as new lists under `commands`.
+
+**Why short and long presses are separate:** many remotes send different bytes for a
 long press. The UEV250 sends `06` for a short press of "up", but `46` for about one second and
 then `C6` until release for a long press:
 
@@ -243,19 +248,20 @@ button:                             # ESPHome built-in entity type
   - platform: template              # ESPHome built-in: a button whose action you write yourself
     name: Living room 30%
     on_press:                       # ESPHome built-in: runs the steps below in order
-      - rf_remote.send: { remote: living_room_light, key: center }
-      - rf_remote.send: { remote: living_room_light, key: down_hold, duration: 1.5s }
+      - rf_remote.send: { remote: living_room_light, command: center }
+      - rf_remote.send: { remote: living_room_light, command: down_hold, duration: 1.5s }
 
   - platform: template
     name: All lights off            # one button, two remotes
     on_press:
-      - rf_remote.send: { remote: living_room_light, key: power_off }
-      - rf_remote.send: { remote: bedroom_light, key: power_off }
+      - rf_remote.send: { remote: living_room_light, command: power_off }
+      - rf_remote.send: { remote: bedroom_light, command: power_off }
 ```
 
-`duration` is required for hold keys and ignored for short keys. The same action is exposed to
-Home Assistant through the native API (`esphome.<device>_rf_remote_send` with `remote`, `key`,
-`duration`), so Home Assistant automations can call it without creating buttons.
+`command` is the id of any key or hold key of that remote. `duration` is required for hold
+keys and ignored for short keys. The same action is exposed to Home Assistant through the native
+API (`esphome.<device>_rf_remote_send` with `remote`, `command`, `duration`), so Home Assistant
+automations can call it without creating buttons.
 
 ## Limitations
 

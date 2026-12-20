@@ -67,11 +67,11 @@ button:
   - platform: template
     name: Living room brighter
     on_press:
-      - rf_remote.send: { remote: living_room_light, key: up_hold, duration: 3s }
+      - rf_remote.send: { remote: living_room_light, command: up_hold, duration: 3s }
 
   # A combined action: reset with the center button, then hold "down" for 1.5 s.
   - platform: template
     name: Living room dim
     on_press:
-      - rf_remote.send: { remote: living_room_light, key: center }
-      - rf_remote.send: { remote: living_room_light, key: down_hold, duration: 1.5s }
+      - rf_remote.send: { remote: living_room_light, command: center }
+      - rf_remote.send: { remote: living_room_light, command: down_hold, duration: 1.5s }

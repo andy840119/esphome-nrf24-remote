@@ -50,7 +50,7 @@ If the product has no model number, use `<brand>-<short name>` instead, for exam
 7. Open a pull request that adds the file and a row to the table above (and to
    [`purposes.md`](purposes.md) if you need a new purpose).
 
-### Shared key names
+### Shared command names
 
 | Key id | Meaning |
 |---|---|
@@ -61,7 +61,7 @@ If the product has no model number, use `<brand>-<short name>` instead, for exam
 | `up`, `down`, `left`, `right`, `center` | Direction pad, when the function is not printed on the remote |
 | `speed_1` … `speed_n`, `speed_up`, `speed_down` | Fan speed |
 | `timer` | Timer |
-| `<key>_hold` | Long press of `<key>`, in `hold_keys` (e.g. `up_hold`) |
+| `<key>_hold` | Long press of `<key>`, in `commands.hold_keys` (e.g. `up_hold`) |
 
 Use lowercase with `_` for anything else, and describe what the button does when it is known.
 
