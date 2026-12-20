@@ -1,6 +1,6 @@
 # Example: control an Everlight UEV250 ceiling light using the ready-made preset
 # remotes/xn297-light-UEV250.yaml, changing only the values that differ for your remote.
-# Design draft: the component is not implemented yet.
+# Compiles with ESPHome 2026.12; not yet tested on hardware.
 
 esphome:
   name: ceiling-light-bridge
