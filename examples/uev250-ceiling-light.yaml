@@ -39,7 +39,7 @@ spi:                              # ESPHome built-in: SPI bus for the radio modu
   mosi_pin: GPIO23
   miso_pin: GPIO19
 
-rf_remote_nrf24:                  # This component: the radio module (one per device, no id needed)
+rf_remote_nrf24:                  # This component: the radio module (needs an id only if there are several)
   cs_pin: GPIO5
   ce_pin: GPIO4
   # pa_level: max                 # optional, transmit power: min / low / high / max (default max).

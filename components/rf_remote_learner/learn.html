@@ -10,6 +10,7 @@
 * { box-sizing: border-box; }
 body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 1rem; }
 h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+h3 { font-size: 1rem; margin: 1rem 0 .5rem; overflow-wrap: anywhere; }
 h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
 section { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
 section.locked { opacity: .5; }
@@ -105,10 +106,37 @@ about 30 cm of the radio module.</p>
   <div id="tests" class="row"></div>
   <p id="testDo" aria-live="polite"></p>
   <div class="row"><label>Remote name <input id="remoteName" value="light"></label></div>
+  <div class="row" role="radiogroup" aria-label="Kind of YAML">
+    <label><input type="radio" name="kind" value="own" checked> Only for my configuration</label>
+    <label><input type="radio" name="kind" value="preset"> A preset to share, and how to use it</label>
+  </div>
+  <div id="own">
   <textarea id="yaml" readonly spellcheck="false" aria-label="Suggested YAML"></textarea>
-  <div class="row"><button id="copy" class="main">Copy</button><span id="copied" class="good"></span></div>
+  <div class="row"><button class="main" data-copy="yaml">Copy</button><span class="good"></span></div>
   <div class="note">Paste this into your ESPHome configuration, remove the <code>rf_remote_learner:</code> line, and
   install. If you already have an <code>rf_remote:</code> block, add only the lines from <code>- id:</code> on.</div>
+  </div>
+  <div id="preset" hidden>
+    <p>The preset describes the model and can be shared. The bytes that can differ for every remote (its address and
+    prefix) are not in it: they stay in your own configuration.</p>
+    <div class="row">
+      <label>Controls <select id="purpose">
+        <option>light<option>fan<option>fan-light<option>curtain<option>switch<option>heater<option>multi
+      </select></label>
+      <label>Brand <input id="brand" placeholder="Everlight"></label>
+      <label>Model <input id="product" placeholder="UEV250"></label>
+    </div>
+    <h3>Preset: <code id="presetName"></code></h3>
+    <textarea id="presetYaml" readonly spellcheck="false" aria-label="Preset YAML"></textarea>
+    <div class="row"><button class="main" data-copy="presetYaml">Copy</button><span class="good"></span></div>
+    <h3>Your configuration</h3>
+    <textarea id="usageYaml" readonly spellcheck="false" aria-label="YAML that uses the preset"></textarea>
+    <div class="row"><button class="main" data-copy="usageYaml">Copy</button><span class="good"></span></div>
+    <div class="note"><b>Share it:</b> save the preset, try it with the second block, and fill in the “Tested” line.
+      Then <a id="propose" target="_blank" rel="noopener">propose it on GitHub</a> (needs a GitHub account; nothing is
+      sent until you confirm there).
+      <span id="proposePaste" hidden>This preset is too long for the link: copy it and paste it there.</span></div>
+  </div>
 </section>
 
 <script src="analysis.js"></script>

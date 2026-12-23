@@ -19,7 +19,7 @@ in the main README for how to use a preset.
 
 | Part | Meaning | Example |
 |---|---|---|
-| `<ic>` | The on-air protocol family of the **original remote**, which is also the `framing.type` value. Lowercase. Not the module connected to the ESP32. | `xn297` |
+| `<ic>` | The on-air protocol family of the **original remote**, which is also the `framing.type` value (`raw` if the protocol is unknown). Lowercase. Not the module connected to the ESP32. | `xn297` |
 | `<purpose>` | What the remote controls. Must be listed in [`purposes.md`](purposes.md). | `light` |
 | `<model>` | Product model as printed on the product or box, keeping its original letters and case. Use `-` instead of spaces. | `UEV250` |
 
@@ -30,8 +30,19 @@ If the product has no model number, use `<brand>-<short name>` instead, for exam
 
 ## Adding a remote
 
-1. **Capture the remote.** Simple remotes: use the
-   [capture page](../README.md#capture-your-remote) and skip to step 2. Other XN297 remotes: use
+**With the capture page** (simple remotes):
+
+1. Capture the remote with the [capture page](../README.md#capture-your-remote). In its last step choose
+   "A preset to share" and fill in what it controls, the brand and the model.
+2. Save the preset next to your configuration and try it with the second block the page shows. Your
+   remote's address and prefix are in that block, not in the preset. Leave them out of the pull request.
+3. Follow "Propose it on GitHub" on the page. Before you submit, fill in the header comment and rename
+   the keys to the [shared names](#shared-command-names) where they fit.
+4. Add a row to the table above in the same pull request.
+
+**By hand** (all other remotes):
+
+1. **Capture the remote.** XN297 remotes: use
    [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer): run `learn`, press
    every button with both a short and a long press, then `export`. Write down:
    - address, payload length and the fixed payload bytes
@@ -43,7 +54,8 @@ If the product has no model number, use `<brand>-<short name>` instead, for exam
    what is a guess, and the list of variables.
 4. **Put per-remote values in variables** (`defaults:`), and everything that is the same for
    every remote of this model in the body. If you only have one remote, you cannot know which
-   bytes are per-remote; say so in the header and make the ID bytes a variable.
+   bytes are per-remote; say so in the header and make the ID bytes a variable. Give such a
+   variable no default, so a user who forgets it gets an error instead of a remote that does nothing.
 5. **Use the shared key names** below where they fit, so automations read the same across
    presets.
 6. **Test** with an ESP32 + nRF24 module: every key and every hold key. Record the result in the
@@ -71,6 +83,15 @@ Use lowercase with `_` for anything else, and describe what the button does when
 | Variable | Meaning |
 |---|---|
 | `remote_id` | ESPHome id of this remote |
-| `name` | Prefix for entity names in Home Assistant |
+| `name_prefix` | Text in front of entity names in Home Assistant (default: none) |
+| `device_id` | ESPHome sub-device for this remote (default: none) |
 
-Add model-specific variables (address, ID bytes, channels) as needed.
+Variables for the values that differ per remote, without a default:
+
+| Variable | Meaning |
+|---|---|
+| `payload_prefix` | Payload bytes before the key code |
+| `address` | Address, for `xn297` framing |
+| `sync` | First bytes on the air, for `raw` framing |
+
+`xn297-light-UEV250.yaml` is older and still has defaults for `address` and `payload_prefix`.

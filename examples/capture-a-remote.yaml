@@ -1,5 +1,6 @@
 # Example: capture a remote. Install this, then open http://<device address>/learn.
-# When you have the YAML of your remote, replace the rf_remote_learner block with it.
+# When you have the YAML of your remote, replace the rf_remote_learner block with it. The page can also
+# write a preset for remotes/, so others with the same model can use it.
 # Not yet tested with a real remote.
 
 esphome:

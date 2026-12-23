@@ -115,6 +115,10 @@ Each item says what was decided and why, so later changes do not undo it by acci
 - File naming `<ic>-<purpose>-<model>.yaml`; `<ic>` is the original remote's protocol (= the
   framing type), `<purpose>` must be listed in `remotes/purposes.md`.
 - Hold keys are named `<key>_hold`.
+- Values that can differ per remote (`address` or `sync`, `payload_prefix`) are set in the user's
+  configuration and have no default in new presets. A default would be the ID of whoever captured the
+  remote, and forgetting the variable would give a remote that silently does nothing.
+- The capture page writes presets in this form, so users can submit what they captured.
 - Channels are part of the preset (same for every remote of a model); users should not need to
   change them.
 

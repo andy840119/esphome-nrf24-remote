@@ -157,7 +157,7 @@ built-in one. A generic name like `nrf24` could clash with another library, so e
 this component starts with `rf_remote`.
 
 **Why there is no `id` on `rf_remote_nrf24`:** a remote finds the radio automatically when the
-device has only one, which is the normal case. Two modules of the same chip on one board are not supported.
+device has only one, which is the normal case.
 If the device has more than one radio module, give each an `id` and choose one with `radio:`:
 
 ```yaml
@@ -323,22 +323,54 @@ api:
 
 ## Capture your remote
 
-Add this block next to `rf_remote_nrf24:`, install, and open `http://<device address>/learn`:
+Add `rf_remote_learner:` to your configuration, install, and open `http://<device address>/learn`:
 
 ```yaml
-rf_remote_learner:                  # This component: the capture page. Remove it when you are done.
-  # radio: radio_a                  # which radio to capture with; required if there are several
+spi:                                # ESPHome built-in: the SPI bus the radio module is wired to
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+rf_remote_nrf24:                    # This component: the radio module, also used for receiving
+  cs_pin: GPIO5
+  ce_pin: GPIO4
+
+rf_remote_learner:                  # This component: turns the capture page on. Without this line
+                                    # there is no page. Remove it when you are done: it uses memory,
+                                    # and anyone on your network can open the page.
+  # radio: radio_a                  # The `id` of the radio to capture with. Only needed if
+                                    # rf_remote_nrf24 lists several; the page shows which one it uses.
+
+# web_server:                       # ESPHome built-in, optional: the page works without it.
+#   auth:                           # Add it to protect the page with a login.
+#     username: admin
+#     password: !secret web_password
 ```
 
-The page shows which radio it uses.
-
 The page only exists while the block is in your configuration. It guides you through four steps
-and ends with the YAML to paste into your configuration:
+and ends with the YAML for your remote:
 
 1. Find the channel, by comparing the air with and without a key held down.
 2. Find the data rate and the bytes every packet starts with.
 3. Record a short and a long press of every key.
-4. Send each key as a test, then copy the suggested YAML.
+4. Send each key as a test, then copy the YAML. There are two kinds:
+   - **Only for my configuration:** one `rf_remote:` block with everything in it.
+   - **A preset to share:** a file for [`remotes/`](remotes/) that describes the model, plus an example
+     that uses it. The address and prefix bytes can differ for every remote, so they are not in the
+     preset; they stay in your configuration as `vars:`:
+
+     ```yaml
+     packages:
+       remote_bedroom: !include
+         file: xn297-light-UEV250.yaml            # the preset from the page, saved next to this file
+         vars:
+           remote_id: remote_bedroom
+           address: "CC:CC:CC:CC:CC"              # your remote
+           payload_prefix: "42 4B 72 00 07 4E 00"   # your remote
+     ```
+
+     The page has a link that opens the preset as a new file on GitHub, so others can use it too. See
+     [Adding a remote](remotes/README.md#adding-a-remote).
 
 **It is for simple remotes only:** packets of 32 bytes at most that start with a normal preamble.
 XN297 remotes that send a long carrier first (the UEV250 is one) are tried in an experimental way.

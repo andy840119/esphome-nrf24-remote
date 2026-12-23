@@ -32,6 +32,15 @@ remote is not verified yet.
    If that does not fit, all changing bytes become one long code and the packets are replayed as
    recorded. A press packet followed by a release packet becomes a hold key with `loop` and `end`.
 
+   The YAML comes in two kinds: one block for the user's own configuration, or a preset for
+   [`remotes/`](../remotes/) plus an example that uses it. In the preset, the address (or `sync`) and the
+   bytes before the first `{code}`, `{seq}` or `{sum}` are variables. One remote is not enough to know
+   which of those bytes are the same for the whole model, so all of them are left to the user. Constant
+   bytes after the key code stay in the preset.
+
+   If no checksum was recognised, the recorded codes may contain one that depends on the prefix. Such a
+   preset may only work for the remote it was captured from; its header says so.
+
 ## Long carrier: receiving in sections (experimental)
 
 The UEV250 packet is only 20 bytes, but a long carrier comes before it instead of `0101`, so a 1 Mbps

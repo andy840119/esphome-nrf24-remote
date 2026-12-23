@@ -350,7 +350,25 @@
     }
   }
 
-  const showYaml = () => ($("yaml").value = A.toYaml(model, $("remoteName").value, radio.id));
+  const REPOSITORY = "https://github.com/andy840119/esphome-nrf24-remote";
+
+  function showYaml() {
+    if (!model || model.error) return;
+    const name = $("remoteName").value;
+    const [purpose, product, brand] = [$("purpose").value, $("product").value, $("brand").value];
+    const file = A.presetFile(model, purpose, product);
+    const preset = A.toPreset(model, purpose, product, brand);
+    $("yaml").value = A.toYaml(model, name, radio.id);
+    $("presetName").textContent = file;
+    $("presetYaml").value = preset;
+    $("usageYaml").value = A.toPresetUsage(model, name, radio.id, file);
+    // GitHub refuses very long addresses. A long preset has to be pasted there.
+    let query = new URLSearchParams({ filename: file, value: preset });
+    const fits = String(query).length < 6000;
+    if (!fits) query = new URLSearchParams({ filename: file });
+    $("propose").href = `${REPOSITORY}/new/main/remotes?${query}`;
+    $("proposePaste").hidden = fits;
+  }
 
   $("finish").onclick = () => {
     lockFrom(4);
@@ -386,7 +404,12 @@
     $("step4").scrollIntoView();
   };
 
-  $("remoteName").oninput = showYaml;
+  for (const id of ["remoteName", "purpose", "product", "brand"]) $(id).oninput = showYaml;
+  for (const kind of document.getElementsByName("kind"))
+    kind.onchange = () => {
+      $("own").hidden = kind.value !== "own";
+      $("preset").hidden = kind.value !== "preset";
+    };
 
   run(null, async () => {
     radio = await call("info");
@@ -394,9 +417,11 @@
     if (!radio.ready) throw new Error("The radio module was not found. Check its wiring and power.");
   });
 
-  $("copy").onclick = () => {
-    // The page is served over plain HTTP, where navigator.clipboard is not available.
-    $("yaml").select();
-    $("copied").textContent = document.execCommand("copy") ? "Copied" : "Select the text and copy it yourself";
-  };
+  for (const button of document.querySelectorAll("[data-copy]"))
+    button.onclick = () => {
+      // The page is served over plain HTTP, where navigator.clipboard is not available.
+      $(button.dataset.copy).select();
+      const done = document.execCommand("copy");
+      button.nextElementSibling.textContent = done ? "Copied" : "Select the text and copy it yourself";
+    };
 })();

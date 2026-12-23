@@ -516,14 +516,39 @@ const Analysis = (() => {
     return ["on", "off", "yes", "no", "y", "n", "true", "false", "null"].includes(s) ? `key_${s}` : s; // not text in YAML
   }
 
-  /** `radioId`: the radio to name in the YAML, empty if the configuration gives it no id. */
-  function toYaml(model, remoteName, radioId = "") {
+  const remoteId = (remoteName) => `remote_${slug(remoteName)}`;
+
+  /** Constant bytes at the start of the payload, before the first {code}, {seq} or {sum}. */
+  function payloadPrefix(model) {
+    const l = model.layout;
+    const ends = [l.from, l.sequence ? l.sequence.at : l.size, l.checksum ? l.checksum.at : l.size];
+    return l.base.slice(syncSize(model), Math.min(...ends));
+  }
+
+  /** Values that can differ between two remotes of one model: they stay out of a preset. */
+  function remoteValues(model) {
+    const values =
+      model.format.type === "xn297"
+        ? [{ name: "address", value: hexList(model.format.address, ":"), note: "XN297 address" }]
+        : [{ name: "sync", value: hexList(model.layout.base.slice(0, syncSize(model))), note: "first bytes on the air" }];
+    const prefix = payloadPrefix(model);
+    if (prefix.length) values.push({ name: "payload_prefix", value: hexList(prefix), note: "payload bytes before the key code" });
+    return values;
+  }
+
+  /**
+   * The `rf_remote:` block. With `preset`, everything that belongs to one remote or one user is a
+   * package variable instead. `radioId`: the radio to name, empty if the configuration gives it no id.
+   */
+  function toYaml(model, remoteName, radioId = "", preset = false) {
     const l = model.layout;
     const skip = syncSize(model);
     const codeYaml = (code) => (code.length === 1 ? "0x" + hex(code[0]) : `"${hexList(code)}"`);
-    const quote = (text) => JSON.stringify(text.replace(/\//g, "-")); // ESPHome does not allow "/" in names
-    const format = [];
-    for (let i = skip; i < l.size; i++) {
+    const quote = (text) => JSON.stringify(text.replace(/\//g, "-").replace(/\$/g, "")); // "/" is not allowed, "$" is a variable
+    const label = (text) => (preset ? quote(text).replace('"', '"${name_prefix}') : quote(text));
+    const prefix = preset ? payloadPrefix(model) : [];
+    const format = prefix.length ? ["${payload_prefix}"] : [];
+    for (let i = skip + prefix.length; i < l.size; i++) {
       if (i === l.from) format.push("{code}");
       if (i >= l.from && i <= l.to) continue;
       if (l.sequence && i === l.sequence.at) format.push("{seq}");
@@ -531,16 +556,17 @@ const Analysis = (() => {
       else format.push(hex(l.base[i]));
     }
     const out = ["rf_remote:"];
-    out.push(`  - id: remote_${slug(remoteName)}`);
+    out.push(`  - id: ${preset ? "${remote_id}" : remoteId(remoteName)}`);
+    if (preset) out.push("    device_id: ${device_id}");
     if (radioId) out.push(`    radio: ${radioId}`);
     out.push("    framing:");
     if (model.format.type === "xn297") {
       out.push("      type: xn297");
-      out.push(`      address: ${hexList(model.format.address, ":")}`);
+      out.push(`      address: ${preset ? "${address}" : hexList(model.format.address, ":")}`);
       if (!model.format.scrambled) out.push("      scrambled: false");
     } else {
       out.push("      type: raw");
-      out.push(`      sync: "${hexList(l.base.slice(0, skip))}"`);
+      out.push(`      sync: "${preset ? "${sync}" : hexList(l.base.slice(0, skip))}"`);
     }
     out.push(`      data_rate: ${RATES.find((r) => r.id === model.rate).yaml}`);
     out.push(`      channels: [${model.channels.join(", ")}]`);
@@ -562,12 +588,12 @@ const Analysis = (() => {
     const keys = [];
     const holds = [];
     const phaseYaml = (p) => `{ code: ${codeYaml(p.code)}, frames: ${p.frames} }`;
-    const addHold = (id, c, label, duration) => {
+    const addHold = (id, c, name, duration) => {
       holds.push(`        - id: ${id}`);
       if (c.start) holds.push(`          start: ${phaseYaml(c.start)}`);
       holds.push(`          loop: { code: ${codeYaml(c.loop.code)} }`);
       if (c.end) holds.push(`          end: ${phaseYaml(c.end)}`);
-      holds.push(`          button: { name: ${quote(label)}, duration: ${duration}ms }`);
+      if (name) holds.push(`          button: { name: ${label(name)}, duration: ${duration}ms }`);
     };
     for (const c of model.commands) {
       const id = newId(slug(c.name));
@@ -575,15 +601,88 @@ const Analysis = (() => {
         keys.push(`        - id: ${id}`);
         keys.push(`          code: ${codeYaml(c.short.code)}`);
         keys.push(`          frames: ${c.short.frames}`);
-        keys.push(`          button: { name: ${quote(c.name)} }`);
+        keys.push(`          button: { name: ${label(c.name)} }`);
       } else if (c.short) {
         addHold(id, c.short, c.name, c.short.duration);
       }
-      if (c.hold && !c.hold.sameAsShort) addHold(newId(`${id}_hold`), c.hold, `${c.name} (hold)`, 1500);
+      if (c.hold && !c.hold.sameAsShort) {
+        // Presets create no entity for a long press; users add one or call rf_remote.send.
+        addHold(newId(`${id}_hold`), c.hold, preset ? "" : `${c.name} (hold)`, 1500);
+      }
     }
     out.push("    commands:");
     if (keys.length) out.push("      keys:", ...keys);
     if (holds.length) out.push("      hold_keys:", ...holds);
+    return out.join("\n") + "\n";
+  }
+
+  /** remotes/README.md: <ic>-<purpose>-<model>.yaml */
+  function presetFile(model, purpose, product) {
+    const name = product.trim().replace(/[^A-Za-z0-9.]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+    return `${model.format.type}-${purpose}-${name || "MODEL"}.yaml`;
+  }
+
+  /** A preset for remotes/: an ESPHome package without the bytes that belong to one remote. */
+  function toPreset(model, purpose, product, brand) {
+    const values = remoteValues(model);
+    const out = [];
+    out.push(`# ${[brand, product].map((t) => t.trim()).filter(Boolean).join(" ") || "PRODUCT"} (${purpose}) remote`);
+    out.push("#");
+    out.push("# Captured with the rf_remote_learner page.");
+    out.push("# Remote chip: not checked");
+    out.push("# Tested: fill in which keys the product reacts to when sent from this preset");
+    if (model.format.doubled) out.push("# The remote sends a long carrier before each packet; this preset sends a normal preamble.");
+    out.push("#");
+    out.push("# Variables you must set, they can differ for every remote:");
+    for (const v of values) out.push(`#   ${v.name.padEnd(15)} ${v.note}`);
+    out.push("# Optional variables:");
+    out.push("#   remote_id       ESPHome id of this remote");
+    out.push("#   name_prefix     text in front of every entity name");
+    out.push("#   device_id       id of an ESPHome sub-device for this remote (default: none)");
+    if (!model.layout.checksum) {
+      out.push("#");
+      out.push("# No checksum was recognised. If the codes contain one, they only work with the bytes of the");
+      out.push("# remote they were captured from, and another remote has to be captured again.");
+    }
+    out.push("");
+    out.push("defaults:");
+    out.push(`  remote_id: ${remoteId(purpose)}`);
+    out.push('  name_prefix: ""');
+    out.push('  device_id: ""');
+    out.push("");
+    return out.join("\n") + "\n" + toYaml(model, "", "", true);
+  }
+
+  /** How a configuration uses the preset, with the values of the captured remote. */
+  function toPresetUsage(model, remoteName, radioId, file) {
+    const id = remoteId(remoteName);
+    const vars = [
+      `remote_id: ${id}`,
+      ...remoteValues(model).map((v) => `${v.name}: "${v.value}"   # your remote: ${v.note}`),
+      '# name_prefix: "Bedroom "   # optional: text in front of every entity name',
+      "# device_id: bedroom_light_device   # optional: an ESPHome sub-device for this remote",
+    ];
+    const out = [];
+    out.push("packages:");
+    out.push(`  ${id}: !include`);
+    out.push(`    file: ${file}   # the preset, saved next to this configuration`);
+    out.push("    vars:");
+    out.push(...vars.map((v) => `      ${v}`));
+    if (radioId) {
+      out.push("");
+      out.push("rf_remote:");
+      out.push(`  - id: !extend ${id}`);
+      out.push(`    radio: ${radioId}`);
+    }
+    out.push("");
+    out.push("# Once the preset is in the repository, use this instead of the packages block above:");
+    out.push("# packages:");
+    out.push(`#   ${id}:`);
+    out.push("#     url: https://github.com/andy840119/esphome-nrf24-remote");
+    out.push("#     files:");
+    out.push(`#       - path: remotes/${file}`);
+    out.push("#         vars:");
+    out.push(...vars.map((v) => `#           ${v}`));
     return out.join("\n") + "\n";
   }
 
@@ -615,6 +714,9 @@ const Analysis = (() => {
     buildPacket,
     testFrames,
     toYaml,
+    presetFile,
+    toPreset,
+    toPresetUsage,
     rankChannels,
   };
 })();
