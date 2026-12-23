@@ -1,4 +1,4 @@
-"""rf_remote_nrf24: nRF24L01(+) radio module for rf_remote (transmit only)."""
+"""rf_remote_nrf24: nRF24L01(+) radio module for rf_remote."""
 
 from esphome import pins
 import esphome.codegen as cg
