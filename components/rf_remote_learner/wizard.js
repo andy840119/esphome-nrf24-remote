@@ -358,7 +358,8 @@
       ...recordings.map((r) => {
         const item = document.createElement("li");
         const count = (list) => A.decodeCaptures(format, list).length;
-        item.append(`${r.name}: ${count(r.short)} packets from short presses, ${count(r.hold)} from the long press `);
+        const presses = A.findPresses(A.decodeCaptures(format, r.short)).length;
+        item.append(`${r.name}: ${presses} short (${count(r.short)} packets), long press (${count(r.hold)} packets) `);
         const remove = document.createElement("button");
         remove.textContent = "Delete";
         remove.onclick = () => {
@@ -373,25 +374,78 @@
     $("finish").disabled = recordings.length === 0;
   }
 
+  const SHORT_PRESSES = 3;
+  const HOLD_MS = 4000;
+  const MIN_HOLD_MS = 2500; // shorter than this was not a long press
+  const RELEASED_MS = 800; // silence after which the key counts as released
+  const IDLE_MS = 12000; // give up when no key is pressed for this long
+
+  /**
+   * Record until `done(presses, quiet)` returns true or nothing is heard for IDLE_MS. `quiet` tells
+   * whether the key is released. It is called several times a second, so it can also update the page.
+   */
+  async function recordPresses(ms, done) {
+    const settings = A.listenSettings(format, rate);
+    const captures = [];
+    const packets = [];
+    let heardAt = Date.now();
+    await listen(sendChannels[0], settings.rate, settings.address, ms, (batch) => {
+      captures.push(...batch);
+      const fresh = A.decodeCaptures(format, batch);
+      packets.push(...fresh);
+      if (fresh.length) heardAt = Date.now();
+      const silence = Date.now() - heardAt;
+      return done(A.findPresses(packets), silence >= RELEASED_MS) || silence >= IDLE_MS;
+    });
+    return captures;
+  }
+
+  async function recordShort(name) {
+    return recordPresses(60000, (presses, quiet) => {
+      const left = Math.max(0, SHORT_PRESSES - presses.length);
+      const dots = "●".repeat(SHORT_PRESSES - left) + "○".repeat(left);
+      $("recordBar").value = (SHORT_PRESSES - left) / SHORT_PRESSES / 2;
+      if (presses.length && !quiet) say("recordDo", `${dots} Got it, ${left} left. Let go and wait…`, "good");
+      else if (left) say("recordDo", `${dots} Short-press “${name}”: ${left} ${left === 1 ? "time" : "times"} left.`);
+      return !left && quiet;
+    });
+  }
+
+  async function recordHold(name) {
+    // A key that sends nothing while it is held never gets long enough, so ask again only once.
+    for (let attempt = 1; ; attempt++) {
+      let held = 0;
+      const captures = await recordPresses(30000, (presses, quiet) => {
+        const press = presses[0];
+        held = press ? press.to - press.from : 0;
+        const left = Math.ceil((HOLD_MS - held) / 1000);
+        $("recordBar").value = 0.5 + Math.min(1, held / HOLD_MS) / 2;
+        if (!press) {
+          const again = attempt > 1 ? "That was too short. " : "";
+          say("recordDo", `${again}Now hold “${name}” down once, until the countdown ends.`);
+        } else if (left > 0) say("recordDo", `Keep holding “${name}”: ${left} s left…`);
+        else say("recordDo", "Let go of the key now.", "good");
+        return press && quiet;
+      });
+      if (held === 0 || held >= MIN_HOLD_MS || attempt === 2) return captures;
+    }
+  }
+
   $("record").onclick = () => {
     const name = $("keyName").value.trim();
     if (!name) return say("recordDo", "Enter a name for the key first.", "bad");
     return run("recordBar", async () => {
       lockFrom(4);
-      const settings = A.listenSettings(format, rate);
-      const listenFor = (ms, from) => collect(sendChannels[0], settings.rate, settings.address, ms, show(from));
-      const show = (from) => (part) => ($("recordBar").value = from + part / 2);
-      say("recordDo", `Short-press “${name}” 3 times. Wait 2 seconds after each press.`);
-      const short = await listenFor(12000, 0);
-      say("recordDo", `Now hold “${name}” for 4 seconds, then let go.`);
-      const hold = await listenFor(9000, 0.5);
-      if (!A.decodeCaptures(format, [...short, ...hold]).length)
+      const short = await recordShort(name);
+      if (!A.decodeCaptures(format, short).length)
         return say("recordDo", "Nothing received. Move the remote closer and record this key again.", "bad");
+      const hold = await recordHold(name);
       recordings = recordings.filter((r) => r.name !== name);
       recordings.push({ name, short, hold });
       showKeys();
       $("keyName").value = "";
-      say("recordDo", `“${name}” recorded. Enter the next key, or finish.`, "good");
+      const missing = A.decodeCaptures(format, hold).length ? "" : " without a long press, because none was received";
+      say("recordDo", `“${name}” recorded${missing}. Enter the next key, or finish.`, "good");
     });
   };
 

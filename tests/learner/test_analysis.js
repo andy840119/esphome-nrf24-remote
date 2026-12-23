@@ -231,6 +231,17 @@ const tests = {
     assert.strictEqual(A.detectXn297(captures), null);
   },
 
+  "Presses are counted by the silence between them"() {
+    const at = (...times) => times.map((ms) => ({ ms }));
+    assert.deepStrictEqual(A.findPresses([]), []);
+    // A lost packet in a press (270 ms) does not split it.
+    assert.deepStrictEqual(A.findPresses(at(0, 90, 360, 1500, 1590, 4000)), [
+      { from: 0, to: 360 },
+      { from: 1500, to: 1590 },
+      { from: 4000, to: 4000 },
+    ]);
+  },
+
   "Noise only: nothing is reported"() {
     for (let n = 0; n < 5; n++) {
       const captures = Array.from({ length: 150 }, (_, i) => ({ ms: i, data: A.toBytes(noise(256)) }));

@@ -3,9 +3,9 @@
 `rf_remote_learner:` adds a page at `/learn` that captures a remote with the nRF24 and suggests its
 YAML. It is off unless the block is in the configuration.
 
-**Status:** the analysis is tested with simulated remotes only. The first try with a real nRF24 and a
-UEV250 gave a wrong result: the scan ticked the wrong channels (54, 57, 58 instead of 8), and a pattern of
-`0101` without data was taken for a packet. Both are handled now, but not yet confirmed on hardware.
+**Status:** the analysis is tested with simulated remotes only. A real UEV250 was
+captured correctly with an nRF24 (address, prefix, counter, checksum and key codes match the nRF52840
+capture). Other remotes are tested in simulation only.
 
 ## Which remotes it can capture
 
@@ -30,7 +30,8 @@ UEV250 gave a wrong result: the scan ticked the wrong channels (54, 57, 58 inste
    `00 AA`) that matches the preamble of any packet. Most of what arrives is noise, but only a real
    remote repeats the same 32 bits; the common part around them is the prefix. Patterns close to `0101`
    are skipped, because a carrier without data looks like that.
-3. **Keys.** Three short presses and one long press per key. Raw packets that were seen only once count
+3. **Keys.** Three short presses and one long press of 4 seconds per key, counted down as they arrive. One
+   long press is enough, because the remote repeats its packet many times during it. Raw packets that were seen only once count
    as damaged. The packet length is where repeats stop agreeing.
 4. **YAML.** Bytes that never change stay as they are. A byte that counts up during the long press is
    `{seq}`, a byte that is the sum or XOR of the ones before it is `{sum}`, and the rest is `{code}`.
@@ -60,7 +61,8 @@ The nRF24 starts storing after its address, and any known part of the packet can
    now reach the end of the packet. Known start plus received rest is the whole packet, and the CRC
    covers both.
 
-This works in simulation. Whether a real nRF24 locks after the carrier is the open question.
+This works in simulation, and the page captured a real UEV250 with an nRF24. No other remote of this kind
+has been tried.
 
 ## Decisions
 

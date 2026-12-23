@@ -12,6 +12,7 @@ const Analysis = (() => {
   const XN297_SYNC = [0x71, 0x0f, 0x55];
   const MAX_PACKET = 32; // bytes one nRF24 transmission can carry
   const EVENT_GAP_MS = 300; // silence that separates two key presses
+  const PRESS_GAP_MS = 500; // the same while counting presses for the user, who should not see one press as two
   const MIN_RAW_BITS = 48; // sync word plus at least 3 bytes
   const RAW_INTERVAL_MS = 20; // frame length used when there is no sequence number
 
@@ -241,6 +242,17 @@ const Analysis = (() => {
       }
     }
     return out;
+  }
+
+  /** Key presses heard so far, as { from, to } in ms. `packets` come from decodeCaptures(). */
+  function findPresses(packets) {
+    const presses = [];
+    for (const { ms } of packets) {
+      const last = presses[presses.length - 1];
+      if (last && ms - last.to <= PRESS_GAP_MS) last.to = ms;
+      else presses.push({ from: ms, to: ms });
+    }
+    return presses;
   }
 
   const commonPrefix = (a, b) => {
@@ -726,6 +738,7 @@ const Analysis = (() => {
     sectionCandidates,
     countSections,
     decodeCaptures,
+    findPresses,
     build,
     buildPacket,
     testFrames,
