@@ -29,8 +29,18 @@ spi:                              # ESPHome built-in: SPI bus for the radio modu
   miso_pin: GPIO19
 
 rf_remote_nrf24:                  # This component: the radio module
+  # id: radio_a                   # name of this radio; only needed if there are several
   cs_pin: GPIO5
   ce_pin: GPIO4
+# With several radios, write a list instead and give each one an id:
+# rf_remote_nrf24:
+#   - id: radio_a
+#     cs_pin: GPIO5
+#     ce_pin: GPIO4
+#   - id: radio_b
+#     cs_pin: GPIO17
+#     ce_pin: GPIO16
 
 rf_remote_learner:                # This component: the capture page at /learn.
-  # radio: my_radio               # id of the radio to use; only needed if there are several
+  # radio: radio_a                # which radio to capture with: an id from rf_remote_nrf24 above;
+                                  # only needed if there are several

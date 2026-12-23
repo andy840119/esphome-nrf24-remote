@@ -332,14 +332,23 @@ spi:                                # ESPHome built-in: the SPI bus the radio mo
   miso_pin: GPIO19
 
 rf_remote_nrf24:                    # This component: the radio module, also used for receiving
+  # id: radio_a                     # Name of this radio. Only needed if there are several.
   cs_pin: GPIO5
   ce_pin: GPIO4
+# With several radios, write a list instead and give each one an id:
+# rf_remote_nrf24:
+#   - id: radio_a
+#     cs_pin: GPIO5
+#     ce_pin: GPIO4
+#   - id: radio_b
+#     cs_pin: GPIO17
+#     ce_pin: GPIO16
 
 rf_remote_learner:                  # This component: turns the capture page on. Without this line
                                     # there is no page. Remove it when you are done: it uses memory,
                                     # and anyone on your network can open the page.
-  # radio: radio_a                  # The `id` of the radio to capture with. Only needed if
-                                    # rf_remote_nrf24 lists several; the page shows which one it uses.
+  # radio: radio_a                  # Which radio to capture with: an `id` from rf_remote_nrf24
+                                    # above. Only needed if there are several. The page shows it.
 
 # web_server:                       # ESPHome built-in, optional: the page works without it.
 #   auth:                           # Add it to protect the page with a login.
