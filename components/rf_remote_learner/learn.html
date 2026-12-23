@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Capture a remote</title>
 <style>
-:root { color-scheme: light dark; --line: #8886; --soft: #8882; --accent: #0b6bcb; --bad: #c0392b; --good: #1e8449; }
+:root { color-scheme: light dark; --line: #8886; --soft: #8882; --accent: #0b6bcb; --bad: #c0392b; --good: #1e8449; --stop: #c62828; }
 @media (prefers-color-scheme: dark) { :root { --accent: #6ab0f3; --bad: #ff8a7a; --good: #6fcf97; } }
 * { box-sizing: border-box; }
 body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 1rem; }
@@ -22,6 +22,37 @@ button:disabled { opacity: .5; cursor: default; }
 textarea { width: 100%; height: 22rem; font: 13px/1.4 ui-monospace, monospace; white-space: pre; }
 .note { background: var(--soft); border-radius: 6px; padding: .6rem .8rem; margin: .5rem 0; }
 .do { font-size: 1.15rem; font-weight: 600; min-height: 1.6em; margin: .75rem 0 .25rem; }
+/* What to do with the remote right now: a moving picture and two or three words. */
+.cue { display: flex; gap: 1rem; align-items: center; margin: .75rem 0; padding: .75rem 1rem; border-radius: 8px;
+  border: 2px solid var(--accent); background: var(--soft); }
+.cue svg { width: 4.5rem; height: 5.5rem; flex: none; overflow: visible; }
+.cue b { display: block; font-size: 1.6rem; line-height: 1.2; }
+.cue span { font-size: 1.2rem; }
+.cue.wait { background: var(--stop); border-color: var(--stop); color: #fff; }
+.cue.release { border-color: var(--good); }
+.cue .body { fill: none; stroke: currentColor; stroke-width: 3; }
+.cue .key { fill: var(--accent); }
+.cue .finger { fill: currentColor; stroke: Canvas; stroke-width: 2; }
+.cue .wave { fill: none; stroke: var(--accent); stroke-width: 3; opacity: 0; }
+.cue .ban { display: none; fill: none; stroke: currentColor; stroke-width: 5; }
+.cue.wait .ban { display: inline; }
+.cue.wait .finger, .cue.wait .wave { display: none; }
+.cue.wait .key { fill: currentColor; opacity: .5; }
+.cue .finger { transform: translateY(-12px); }
+.cue.hold .finger { transform: none; }
+.cue.hold .key, .cue.click .key { transform-origin: 32px 46px; }
+.cue.hold .key { transform: scaleY(.5); }
+.cue.hold .wave { animation: wave 1s ease-out infinite; }
+.cue.click .finger { animation: tap 1.2s ease-in-out infinite; }
+.cue.click .key { animation: dip 1.2s ease-in-out infinite; }
+.cue.click .wave { animation: wave 1.2s ease-out .5s infinite; }
+.cue.release .finger { animation: lift 1.2s ease-out infinite; }
+@keyframes tap { 0%, 30%, 70%, 100% { transform: translateY(-12px); } 45%, 55% { transform: none; } }
+@keyframes dip { 0%, 40%, 60%, 100% { transform: none; } 45%, 55% { transform: scaleY(.5); } }
+@keyframes wave { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+@keyframes lift { 0%, 20% { transform: none; } 70%, 100% { transform: translateY(-12px); } }
+.cue .wave { transform-origin: 32px 46px; }
+@media (prefers-reduced-motion: reduce) { .cue * { animation: none !important; } }
 .bad { color: var(--bad); }
 .good { color: var(--good); }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
@@ -48,12 +79,22 @@ about 30 cm of the radio module.</p>
 </div>
 <p id="error" class="bad" role="alert"></p>
 
+<template id="cue">
+  <svg viewBox="0 -13 64 78" aria-hidden="true">
+    <circle class="wave" cx="32" cy="46" r="18"/>
+    <path class="body" d="M6 62V54a4 4 0 0 1 4-4h44a4 4 0 0 1 4 4v8"/>
+    <rect class="key" x="20" y="40" width="24" height="9" rx="3"/>
+    <path class="finger" d="M26 38V21a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5h20a5 5 0 0 1 5 5v11a5 5 0 0 1-5 5h-8v17a6 6 0 0 1-12 0z"/>
+    <g class="ban"><circle cx="32" cy="34" r="27"/><path d="M13 15l38 38"/></g>
+  </svg>
+  <div><b></b><span></span></div>
+</template>
+
 <section id="step1">
   <h2>1. Find the channel</h2>
-  <p>First the radio listens while you do nothing, then while you hold a key. Channels that get busier are candidates.
-  Wi-Fi can confuse this. If you know the channel, skip the scan and add it below (2408 MHz is channel 8).</p>
+  <p>First press nothing, then hold any key. Channels that get busier are candidates. Wi-Fi can confuse this. If you know the channel, skip the scan and add it below (2408 MHz is channel 8).</p>
   <div class="row"><button id="scan" class="main">Start</button></div>
-  <p id="scanDo" class="do" aria-live="polite"></p>
+  <div id="scanDo" class="do" aria-live="polite"></div>
   <progress id="scanBar" max="1" value="0" hidden></progress>
   <div id="channels"></div>
   <div class="row">
@@ -68,7 +109,7 @@ about 30 cm of the radio module.</p>
   <p>Tries 1 Mbps, 2 Mbps and 250 kbps: the known XN297 format first, on the ticked channels and
   then on all others, and last any packet that keeps starting with the same bytes. This can take several minutes.</p>
   <div class="row"><button id="detect" class="main">Start</button><button id="detectStop" hidden>Stop</button></div>
-  <p id="detectDo" class="do" aria-live="polite"></p>
+  <div id="detectDo" class="do" aria-live="polite"></div>
   <progress id="detectBar" max="1" value="0" hidden></progress>
   <p id="detectInfo"></p>
   <details>
@@ -95,7 +136,7 @@ about 30 cm of the radio module.</p>
     </datalist>
     <button id="record" class="main">Record this key</button>
   </div>
-  <p id="recordDo" class="do" aria-live="polite"></p>
+  <div id="recordDo" class="do" aria-live="polite"></div>
   <progress id="recordBar" max="1" value="0" hidden></progress>
   <ul id="keys"></ul>
   <p id="testHelp" hidden>Test every key: the radio sends it, and the lamp or fan should react as it does to the remote.

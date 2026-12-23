@@ -69,6 +69,7 @@
     } catch (e) {
       $("error").textContent = e instanceof TypeError ? "Lost the connection to the device. Reload the page." : e.message;
       $("error").scrollIntoView({ block: "center" });
+      for (const id of ["scanDo", "detectDo", "recordDo"]) if ($(id).querySelector("svg")) say(id, "");
     }
     if (bar) $(bar).hidden = true;
     buttons.forEach((b) => (b.disabled = false));
@@ -80,14 +81,31 @@
     $(id).className = `${id.endsWith("Do") && id !== "testDo" ? "do " : ""}${kind}`;
   }
 
+  /**
+   * Tell the user what to do with the remote now. `action` picks the picture: wait, ready, click, hold
+   * or release. Keep `text` to a few words: there is only a second to read it.
+   */
+  function cue(id, action, text, detail = "") {
+    const box = $(id);
+    if (!box.querySelector("svg")) box.replaceChildren($("cue").content.cloneNode(true));
+    const set = (element, value) => element.textContent !== value && (element.textContent = value);
+    // Unchanged parts stay untouched, or the animation would start again with every update.
+    if (box.className !== `cue ${action}`) box.className = `cue ${action}`;
+    set(box.querySelector("b"), text);
+    set(box.querySelector("span"), detail);
+  }
+
   // ---------------------------------------------------------------- step 1: channel
 
-  async function scan(ms, from) {
+  /** `onSecond` gets the seconds left. */
+  async function scan(ms, from, onSecond) {
+    onSecond(ms / 1000);
     await call("scan", { ms });
     const start = Date.now();
     while (Date.now() - start < ms + 5000) {
       await sleep(250);
       const reply = await call("scan");
+      onSecond(Math.max(0, Math.ceil((ms - (Date.now() - start)) / 1000)));
       $("scanBar").value = from + Math.min(0.5, (Date.now() - start) / ms / 2);
       if (!reply.busy) return reply;
     }
@@ -119,19 +137,17 @@
   $("scan").onclick = () =>
     run("scanBar", async () => {
       lockFrom(2);
-      say("scanDo", "Do not touch the remote…");
-      const quiet = await scan(5000, 0);
+      const quiet = await scan(5000, 0, (left) => cue("scanDo", "wait", "Don't press any key", `${left} s`));
       for (let i = 3; i > 0; i--) {
-        say("scanDo", `Hold a key down in ${i}…`);
+        cue("scanDo", "ready", "Get ready to hold a key", `${i}`);
         await sleep(1000);
       }
-      say("scanDo", "Keep holding the key…");
-      const held = await scan(7000, 0.5);
+      const held = await scan(7000, 0.5, (left) => cue("scanDo", "hold", "Keep holding a key", `${left} s`));
       const ranked = A.rankChannels(quiet, held);
       ranking = ranked.map((c) => c.channel);
       channels = ranked.slice(0, 10).map((c, i) => ({ ...c, use: i < 4 && c.gain > 0.01 }));
       showChannels();
-      if (channels[0].gain > 0.02) say("scanDo", "You can release the key. The best channels are ticked.", "good");
+      if (channels[0].gain > 0.02) say("scanDo", "Let go. The best channels are ticked.", "good");
       else say("scanDo", "No channel got clearly busier. Move the remote closer and try again, or add a channel you know.", "bad");
     });
 
@@ -293,7 +309,7 @@
     run("detectBar", async () => {
       lockFrom(3);
       $("detectStop").hidden = false;
-      say("detectDo", "Hold a key down. Let go briefly and change to another key every few seconds.");
+      cue("detectDo", "hold", "Keep holding a key", "Change to another key now and then.");
       try {
         const incomplete = new Set();
         const found = await detect(incomplete);
@@ -315,10 +331,10 @@
           );
         }
         ({ format, rate } = found);
-        say("detectDo", "Found it. Keep pressing for a few more seconds…");
+        cue("detectDo", "hold", "Found it! Keep holding", "A few more seconds.");
         sendChannels = await findSendChannels(found.channel);
         if (stopped) return say("detectDo", "Stopped.");
-        say("detectDo", "You can release the key.", "good");
+        say("detectDo", "Done. Let go of the key.", "good");
         formatReady();
       } finally {
         $("detectStop").hidden = true;
@@ -459,8 +475,8 @@
       const left = Math.max(0, SHORT_PRESSES - presses.length);
       const dots = "●".repeat(SHORT_PRESSES - left) + "○".repeat(left);
       $("recordBar").value = (SHORT_PRESSES - left) / SHORT_PRESSES / 2;
-      if (presses.length && !quiet) say("recordDo", `${dots} Got it, ${left} left. Let go and wait…`, "good");
-      else if (left) say("recordDo", `${dots} Short-press “${name}”: ${left} ${left === 1 ? "time" : "times"} left.`);
+      if (presses.length && !quiet) cue("recordDo", "release", "Let go", `${dots} ${left} left`);
+      else if (left) cue("recordDo", "click", `Click “${name}” once`, `${dots} ${left} left`);
       return !left && quiet;
     });
   }
@@ -476,9 +492,9 @@
         $("recordBar").value = 0.5 + Math.min(1, held / HOLD_MS) / 2;
         if (!press) {
           const again = attempt > 1 ? "That was too short. " : "";
-          say("recordDo", `${again}Now hold “${name}” down once, until the countdown ends.`);
-        } else if (left > 0) say("recordDo", `Keep holding “${name}”: ${left} s left…`);
-        else say("recordDo", "Let go of the key now.", "good");
+          cue("recordDo", "hold", `Hold “${name}”`, `${again}Don't let go until the countdown ends.`);
+        } else if (left > 0) cue("recordDo", "hold", "Keep holding", `${left} s`);
+        else cue("recordDo", "release", "Let go");
         return press && quiet;
       });
       if (held === 0 || held >= MIN_HOLD_MS || attempt === 2) return captures;
