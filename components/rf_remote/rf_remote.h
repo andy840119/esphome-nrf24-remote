@@ -14,6 +14,7 @@ namespace esphome::rf_remote {
 
 enum class Framing : uint8_t {
   XN297 = 0,
+  RAW = 1,
 };
 
 enum class ChecksumType : uint8_t {
@@ -25,7 +26,7 @@ enum class ChecksumType : uint8_t {
 /// One phase of a command: `code` sent for `frames` frames, or until the hold ends.
 struct Phase {
   bool enabled{false};
-  uint8_t code{0};
+  std::vector<uint8_t> code;
   uint16_t frames{0};
 };
 
@@ -58,6 +59,7 @@ class RfRemote : public Component {
   void set_channels(const std::vector<uint8_t> &channels) { this->channels_ = channels; }
   void set_scrambled(bool scrambled) { this->scrambled_ = scrambled; }
   void set_payload_template(const std::vector<uint8_t> &payload) { this->payload_ = payload; }
+  void set_sync(const std::vector<uint8_t> &sync) { this->sync_ = sync; }
   void set_code_index(int index) { this->code_index_ = index; }
   void set_seq_index(int index) { this->seq_index_ = index; }
   void set_sum_index(int index) { this->sum_index_ = index; }
@@ -74,9 +76,10 @@ class RfRemote : public Component {
   }
   void set_max_hold(uint32_t ms) { this->max_hold_ms_ = ms; }
   void set_persist_key(uint32_t key) { this->persist_key_ = key; }
-  void add_key(const char *id, uint8_t code, uint16_t frames);
-  void add_hold_key(const char *id, bool has_start, uint8_t start_code, uint16_t start_frames, bool has_loop,
-                    uint8_t loop_code, bool has_end, uint8_t end_code, uint16_t end_frames);
+  void add_key(const char *id, const std::vector<uint8_t> &code, uint16_t frames);
+  /// An empty code means the hold key does not have that phase.
+  void add_hold_key(const char *id, const std::vector<uint8_t> &start_code, uint16_t start_frames,
+                    const std::vector<uint8_t> &loop_code, const std::vector<uint8_t> &end_code, uint16_t end_frames);
 
   /// Queue a command. `duration_ms` is how long a hold key is held (ignored for keys).
   /// `done` is called when the command has been sent (or dropped).
@@ -84,7 +87,7 @@ class RfRemote : public Component {
 
   // Used by SendJob.
   const Command *find_command(const std::string &id) const;
-  void build_packet(uint8_t code, Packet &out) const;
+  void build_packet(const std::vector<uint8_t> &code, Packet &out) const;
   void advance_seq() { this->seq_ = static_cast<uint8_t>(this->seq_ + this->seq_step_); }
   void save_seq();
   DataRate get_data_rate() const { return this->data_rate_; }
@@ -95,6 +98,7 @@ class RfRemote : public Component {
   RfRadio *radio_{nullptr};
   Framing framing_{Framing::XN297};
   std::vector<uint8_t> address_;
+  std::vector<uint8_t> sync_;  // raw framing only
   DataRate data_rate_{DataRate::RATE_1MBPS};
   std::vector<uint8_t> channels_;
   bool scrambled_{true};
