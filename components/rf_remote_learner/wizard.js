@@ -16,6 +16,10 @@
   let model = null;
   let radio = { chip: "", id: "", ready: true };
   let stopped = false;
+  let chip = ""; // framing type to look for, empty if unknown
+  let known = null; // the preset this remote matches, from Presets.match()
+  let heard = []; // captures from the end of step 3
+  let detectAt = { info: "detectInfo", bar: "detectBar" }; // where the search shows its progress
 
   // ---------------------------------------------------------------- device API
 
@@ -54,14 +58,14 @@
 
   const unlock = (step) => $(`step${step}`).classList.remove("locked");
   const lockFrom = (step) => {
-    for (let i = step; i <= 4; i++) $(`step${i}`).classList.add("locked");
+    for (let i = step; i <= 5; i++) $(`step${i}`).classList.add("locked");
   };
 
   /** Run one step with every button disabled, and show what went wrong. */
   async function run(bar, action) {
     $("error").textContent = "";
     stopped = false;
-    const buttons = [...document.querySelectorAll("button")].filter((b) => b.id !== "detectStop" && !b.disabled);
+    const buttons = [...document.querySelectorAll("button")].filter((b) => !b.classList.contains("stop") && !b.disabled);
     buttons.forEach((b) => (b.disabled = true));
     if (bar) $(bar).hidden = false;
     try {
@@ -69,7 +73,7 @@
     } catch (e) {
       $("error").textContent = e instanceof TypeError ? "Lost the connection to the device. Reload the page." : e.message;
       $("error").scrollIntoView({ block: "center" });
-      for (const id of ["scanDo", "detectDo", "recordDo"]) if ($(id).querySelector("svg")) say(id, "");
+      for (const id of ["chooseDo", "scanDo", "detectDo", "recordDo"]) if ($(id).querySelector("svg")) say(id, "");
     }
     if (bar) $(bar).hidden = true;
     buttons.forEach((b) => (b.disabled = false));
@@ -95,7 +99,153 @@
     set(box.querySelector("span"), detail);
   }
 
-  // ---------------------------------------------------------------- step 1: channel
+  // ---------------------------------------------------------------- step 1: choose the remote
+
+  const REPOSITORY = "https://github.com/andy840119/esphome-nrf24-remote";
+  const LIST_URL = "https://api.github.com/repos/andy840119/esphome-nrf24-remote/contents/remotes";
+  const FILE_URL = "https://raw.githubusercontent.com/andy840119/esphome-nrf24-remote/main/remotes/";
+
+  let remotes = []; // from Presets.parseFileName()
+  const presets = new Map(); // file -> promise of Presets.parsePreset()
+
+  /** Read from GitHub. The browser does this, the device needs no internet. */
+  async function fetchPublic(url) {
+    let response;
+    try {
+      response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    } catch {
+      throw new Error("GitHub cannot be reached from this browser");
+    }
+    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+    return response;
+  }
+
+  function loadPreset(file) {
+    if (!presets.has(file)) {
+      const loading = fetchPublic(FILE_URL + encodeURIComponent(file))
+        .then((response) => response.text())
+        .then((text) => Presets.parsePreset(file, text));
+      loading.catch(() => presets.delete(file)); // try again next time
+      presets.set(file, loading);
+    }
+    return presets.get(file);
+  }
+
+  async function loadList() {
+    const option = (value, text) => new Option(text, value);
+    try {
+      const files = await (await fetchPublic(LIST_URL)).json();
+      remotes = files.map((f) => Presets.parseFileName(f.name)).filter(Boolean);
+      $("remote").replaceChildren(
+        option("", "Not in this list"),
+        ...remotes.map((r) => option(r.file, `${r.product} (${r.purpose})`)),
+      );
+    } catch (e) {
+      $("remote").replaceChildren(option("", "No list"));
+      $("remoteInfo").textContent = `The list of remotes is not available: ${e.message}. You can go on without it.`;
+    }
+  }
+
+  $("remote").onchange = async () => {
+    const file = $("remote").value;
+    $("chipRow").hidden = file !== "";
+    $("remoteInfo").textContent = "";
+    say("chooseDo", "");
+    if (!file) return;
+    let info;
+    try {
+      info = (await loadPreset(file)).title;
+    } catch (e) {
+      info = `This preset cannot be used here: ${e.message}.`;
+    }
+    if ($("remote").value === file) $("remoteInfo").textContent = info;
+  };
+
+  /** Go on with the key codes of a preset. */
+  function usePreset(match) {
+    known = match;
+    recordings = [];
+    $("match").hidden = true;
+    lockFrom(2);
+    unlock(4);
+    showKeys();
+    $("step4").scrollIntoView();
+  }
+
+  /** Listen to the remote until its address and prefix are known. */
+  async function learnPreset(preset) {
+    const incomplete = new Set();
+    let found;
+    if (preset.type === "xn297") {
+      found = await runSteps(preset.channels.flatMap((channel) => xn297Steps(channel, incomplete)));
+      if (!found && !stopped) found = await searchXn297(preset.channels, incomplete);
+    } else {
+      found = await runSteps(preset.channels.flatMap((channel) => unknownSteps(channel, [rateOf(preset.rate)])));
+    }
+    if (!found || stopped) return { found: false };
+    ({ format, rate } = found);
+    $("chooseInfo").textContent = "Comparing with the preset";
+    const settings = A.listenSettings(format, rate);
+    const captures = await collect(found.channel, settings.rate, settings.address, 2500);
+    return { found: true, match: Presets.match(preset, format, rate, A.decodeCaptures(format, captures)) };
+  }
+
+  $("choose").onclick = () => {
+    const file = $("remote").value;
+    lockFrom(2);
+    known = null;
+    if (!file) {
+      chip = $("chip").value;
+      say("chooseDo", "");
+      unlock(2);
+      $("step2").scrollIntoView();
+      return;
+    }
+    return run("chooseBar", async () => {
+      const preset = await loadPreset(file);
+      detectAt = { info: "chooseInfo", bar: "chooseBar" };
+      $("chooseStop").hidden = false;
+      // Name a key: others may send codes during a long press that the preset does not list.
+      const key = preset.commands.find((c) => c.hold);
+      if (key) cue("chooseDo", "hold", `Keep holding “${key.name}”`);
+      else cue("chooseDo", "click", `Keep clicking “${preset.commands[0].name}”`);
+      try {
+        const { found, match } = await learnPreset(preset);
+        if (stopped) return say("chooseDo", "Stopped.");
+        if (!found)
+          return say("chooseDo", "Nothing received. Move the remote closer and try again.", "bad");
+        if (!match)
+          return say(
+            "chooseDo",
+            `This is not what the ${preset.product} preset describes. Try again and hold the key that is asked for, or choose ` +
+              "“Not in this list” to capture your remote.",
+            "bad",
+          );
+        say("chooseDo", `Let go. Your remote matches ${preset.product}.`, "good");
+        usePreset(match);
+      } finally {
+        detectAt = { info: "detectInfo", bar: "detectBar" };
+        $("chooseInfo").textContent = "";
+        $("chooseStop").hidden = true;
+      }
+    });
+  };
+
+  /** Is this remote in the list after all? `captures` are packets of any key. */
+  async function suggestPreset(captures) {
+    const packets = A.decodeCaptures(format, captures);
+    for (const { file } of remotes.filter((r) => r.ic === format.type)) {
+      const preset = await loadPreset(file).catch(() => null); // only a suggestion: skip what cannot be read
+      const match = preset && Presets.match(preset, format, rate, packets);
+      if (!match) continue;
+      $("matchText").textContent = `This may be “${preset.title}”: its packets look the same. If it is, you don't have to record the keys.`;
+      $("matchUse").onclick = () => usePreset(match);
+      $("match").hidden = false;
+      return;
+    }
+  }
+
+  // ---------------------------------------------------------------- step 2: channel
 
   /** `onSecond` gets the seconds left. */
   async function scan(ms, from, onSecond) {
@@ -136,7 +286,7 @@
 
   $("scan").onclick = () =>
     run("scanBar", async () => {
-      lockFrom(2);
+      lockFrom(3);
       const quiet = await scan(5000, 0, (left) => cue("scanDo", "wait", "Don't press any key", `${left} s`));
       for (let i = 3; i > 0; i--) {
         cue("scanDo", "ready", "Get ready to hold a key", `${i}`);
@@ -161,12 +311,12 @@
 
   $("useChannels").onclick = () => {
     if (!channels.some((c) => c.use)) return say("scanDo", "Tick at least one channel.", "bad");
-    lockFrom(2);
-    unlock(2);
-    $("step2").scrollIntoView();
+    lockFrom(3);
+    unlock(3);
+    $("step3").scrollIntoView();
   };
 
-  // ---------------------------------------------------------------- step 2: rate and prefix
+  // ---------------------------------------------------------------- step 3: rate and prefix
 
   /** Both preambles; the 00 in front is noise the receiver often sees just before a packet. */
   const PREAMBLES = [
@@ -179,9 +329,9 @@
     const total = steps.reduce((sum, s) => sum + s.ms, 0);
     let done = 0;
     for (const s of steps) {
-      $("detectInfo").textContent = `Channel ${s.channel}, ${s.rate.label}, ${s.label}`;
+      $(detectAt.info).textContent = `Channel ${s.channel}, ${s.rate.label}, ${s.label}`;
       const packets = await collect(s.channel, s.rate.id, s.address, s.ms, (part) => {
-        $("detectBar").value = (done + part * s.ms) / total;
+        $(detectAt.bar).value = (done + part * s.ms) / total;
       });
       if (stopped) return null;
       const found = await s.find(packets);
@@ -214,7 +364,7 @@
       sendRate: 1,
       find: async (packets) => {
         for (const candidate of A.sectionCandidates(packets)) {
-          $("detectInfo").textContent = `Channel ${channel}: found the start of a packet, receiving the rest`;
+          $(detectAt.info).textContent = `Channel ${channel}: found the start of a packet, receiving the rest`;
           const settings = A.listenSettings(candidate, 1);
           const found = A.detectXn297(await collect(channel, settings.rate, settings.address, 2500), candidate);
           if (found || stopped) return found;
@@ -227,7 +377,7 @@
   }
 
   /**
-   * Listen for XN297 on every channel remotes use. The scan in step 1 only measures signal strength,
+   * Listen for XN297 on every channel remotes use. The scan in step 2 only measures signal strength,
    * so Wi-Fi can hide the remote; this looks for real packets.
    */
   async function searchXn297(skip, incomplete) {
@@ -235,8 +385,8 @@
       (channel) => channel <= LAST_CHANNEL && !skip.includes(channel),
     );
     for (const [i, channel] of order.entries()) {
-      $("detectBar").value = i / order.length;
-      $("detectInfo").textContent = `Searching all channels for XN297: channel ${channel} (${i + 1} of ${order.length})`;
+      $(detectAt.bar).value = i / order.length;
+      $(detectAt.info).textContent = `Searching all channels for XN297: channel ${channel} (${i + 1} of ${order.length})`;
       const section = A.countSections(await collect(channel, 2, A.sectionAddress([]), SEARCH_MS));
       if (stopped) return null;
       const plain = section ? null : await collect(channel, 1, A.XN297_SYNC, SEARCH_MS);
@@ -249,39 +399,37 @@
     return null;
   }
 
+  /** Steps that look for any packet that keeps starting with the same bytes. */
+  const unknownSteps = (channel, rates) =>
+    rates.flatMap((r) =>
+      PREAMBLES.map((address) => ({ channel, rate: r, address, ms: 4000, label: "unknown format", find: A.detectSync })),
+    );
+
   async function detect(incomplete) {
     const used = channels.filter((c) => c.use).map((c) => c.channel);
+    const unknown = () => runSteps(used.flatMap((channel) => unknownSteps(channel, A.RATES)));
+    if (chip === "raw") return unknown();
     const ticked = await runSteps(used.flatMap((channel) => xn297Steps(channel, incomplete)));
     if (ticked || stopped) return ticked;
     const searched = await searchXn297(used, incomplete);
     // An XN297 remote that arrives incomplete would only give wrong results as an unknown format.
-    if (searched || stopped || incomplete.size) return searched;
-    return runSteps(
-      used.flatMap((channel) =>
-        A.RATES.flatMap((r) =>
-          PREAMBLES.map((address) => ({
-            channel,
-            rate: r,
-            address,
-            ms: 4000,
-            label: "unknown format",
-            find: A.detectSync,
-          })),
-        ),
-      ),
-    );
+    if (searched || stopped || incomplete.size || chip === "xn297") return searched;
+    return unknown();
   }
 
   /** Count packets on every candidate channel: the remote may repeat them on several. */
   async function findSendChannels(first) {
     const candidates = [...new Set([first, ...channels.map((c) => c.channel)])];
     const counts = [];
+    heard = [];
     const settings = A.listenSettings(format, rate);
     for (const [i, channel] of candidates.entries()) {
-      $("detectBar").value = i / candidates.length;
-      $("detectInfo").textContent = `Counting packets on channel ${channel}`;
+      $(detectAt.bar).value = i / candidates.length;
+      $(detectAt.info).textContent = `Counting packets on channel ${channel}`;
       const packets = await collect(channel, settings.rate, settings.address, 700);
-      counts.push({ channel, count: A.decodeCaptures(format, packets).length });
+      const count = A.decodeCaptures(format, packets).length;
+      counts.push({ channel, count });
+      heard.push(...packets);
     }
     counts.sort((a, b) => b.count - a.count);
     const best = counts.filter((c) => c.count >= 2 && c.count >= counts[0].count * 0.2).slice(0, 3);
@@ -300,14 +448,16 @@
   function formatReady() {
     describeFormat();
     recordings = [];
+    known = null;
+    $("match").hidden = true;
     showKeys();
-    lockFrom(3);
-    unlock(3);
+    lockFrom(4);
+    unlock(4);
   }
 
   $("detect").onclick = () =>
     run("detectBar", async () => {
-      lockFrom(3);
+      lockFrom(4);
       $("detectStop").hidden = false;
       cue("detectDo", "hold", "Keep holding a key", "Change to another key now and then.");
       try {
@@ -336,12 +486,13 @@
         if (stopped) return say("detectDo", "Stopped.");
         say("detectDo", "Done. Let go of the key.", "good");
         formatReady();
+        await suggestPreset(heard);
       } finally {
         $("detectStop").hidden = true;
       }
     });
 
-  $("detectStop").onclick = () => (stopped = true);
+  for (const button of document.querySelectorAll(".stop")) button.onclick = () => (stopped = true);
 
   $("manualRate").append(
     ...A.RATES.map((r) => {
@@ -364,10 +515,11 @@
     if (!format) return say("detectDo", "That is the XN297 sync word: use Start above, it decodes XN297 by itself.", "bad");
     sendChannels = channels.filter((c) => c.use).map((c) => c.channel).slice(0, 3);
     say("detectDo", "");
+    heard = [];
     formatReady();
   };
 
-  // ---------------------------------------------------------------- step 3: keys
+  // ---------------------------------------------------------------- step 4: keys
 
   async function testSend(command, long) {
     const frames = A.testFrames(model, command, long, 1500).map((f) => `${f.hex}*${f.count}`);
@@ -385,17 +537,20 @@
     }
   }
 
-  const canFinish = () => recordings.length > 0 && model !== null && !model.error;
+  const canFinish = () => known !== null || (recordings.length > 0 && model !== null && !model.error);
 
   function testButton(label, name, command, long) {
     const button = document.createElement("button");
     button.textContent = label;
     button.onclick = () =>
       run(null, async () => {
+        const hint = known
+          ? "If no key works, choose “Not in this list” in step 1 and record the keys."
+          : "If not, delete the key and record it again.";
         const what = `“${name}”${long ? " (long press)" : ""}`;
         say("testDo", `Sending ${what}…`);
         await testSend(command, long);
-        say("testDo", `Sent ${what}. Did the lamp or fan react? If not, delete the key and record it again.`);
+        say("testDo", `Sent ${what}. Did the lamp or fan react? ${hint}`);
       });
     return button;
   }
@@ -411,37 +566,49 @@
     ].join(", ");
   }
 
-  /** Analyse the recordings again and list the keys, each with its test buttons. */
+  /** One key in the list, with its test buttons. */
+  function keyItem(name, description, command, ...buttons) {
+    const item = document.createElement("li");
+    const text = document.createElement("div");
+    const title = document.createElement("b");
+    title.textContent = name;
+    text.append(title, ` ${description}`);
+    const row = document.createElement("div");
+    row.className = "row";
+    if (command?.short) row.append(testButton("Test", name, command, false));
+    if (command?.hold) row.append(testButton("Test long press", name, command, true));
+    row.append(...buttons);
+    item.append(text, row);
+    return item;
+  }
+
+  function recordingItem(r) {
+    const command = model.error ? null : model.commands.find((c) => c.name === r.name);
+    const remove = document.createElement("button");
+    remove.textContent = "Delete";
+    remove.onclick = () => {
+      recordings = recordings.filter((other) => other !== r);
+      showKeys();
+      lockFrom(5);
+    };
+    const item = keyItem(r.name, describeRecording(r, command), command, remove);
+    const packets = (list) => A.decodeCaptures(format, list).length;
+    item.firstChild.title = `Packets received: ${packets(r.short)} short, ${packets(r.hold)} long`;
+    return item;
+  }
+
+  /** List the keys: those of the preset, or the recordings after analysing them again. */
   function showKeys() {
-    model = recordings.length ? A.build(format, rate, sendChannels, recordings) : null;
+    if (known) model = known.model;
+    else model = recordings.length ? A.build(format, rate, sendChannels, recordings) : null;
     $("keys").replaceChildren(
-      ...recordings.map((r) => {
-        const item = document.createElement("li");
-        const command = model.error ? null : model.commands.find((c) => c.name === r.name);
-        const text = document.createElement("div");
-        const name = document.createElement("b");
-        name.textContent = r.name;
-        text.append(name, ` ${describeRecording(r, command)}`);
-        const packets = (list) => A.decodeCaptures(format, list).length;
-        text.title = `Packets received: ${packets(r.short)} short, ${packets(r.hold)} long`;
-        const row = document.createElement("div");
-        row.className = "row";
-        if (command?.short) row.append(testButton("Test", r.name, command, false));
-        if (command?.hold) row.append(testButton("Test long press", r.name, command, true));
-        const remove = document.createElement("button");
-        remove.textContent = "Delete";
-        remove.onclick = () => {
-          recordings = recordings.filter((other) => other !== r);
-          showKeys();
-          lockFrom(4);
-        };
-        row.append(remove);
-        item.append(text, row);
-        return item;
-      }),
+      ...(known ? model.commands.map((c) => keyItem(c.name, "", c)) : recordings.map(recordingItem)),
     );
+    $("recorder").hidden = known !== null;
+    $("knownHelp").hidden = known === null;
     $("testHelp").hidden = !canFinish();
     $("finish").disabled = !canFinish();
+    say("testDo", "");
   }
 
   const SHORT_PRESSES = 3;
@@ -505,7 +672,7 @@
     const name = $("keyName").value.trim();
     if (!name) return say("recordDo", "Enter a name for the key first.", "bad");
     return run("recordBar", async () => {
-      lockFrom(4);
+      lockFrom(5);
       say("testDo", "");
       const short = await recordShort(name);
       if (!A.decodeCaptures(format, short).length)
@@ -519,23 +686,32 @@
       if (model.missing.includes(name))
         return say("recordDo", `“${name}” was not received clearly. Move the remote closer and record it again.`, "bad");
       say("recordDo", `“${name}” recorded. Test it below, or enter the next key.`, "good");
+      // Short presses are the codes every preset lists, so this finds what step 3 could not.
+      if ($("match").hidden) await suggestPreset(short);
     });
   };
 
-  // ---------------------------------------------------------------- step 4: YAML
-
-  const REPOSITORY = "https://github.com/andy840119/esphome-nrf24-remote";
+  // ---------------------------------------------------------------- step 5: YAML
 
   function showYaml() {
     if (!model || model.error) return;
     const name = $("remoteName").value;
+    $("kinds").hidden = known !== null;
+    $("known").hidden = known === null;
+    const kind = document.querySelector("input[name=kind]:checked").value;
+    $("own").hidden = known !== null || kind !== "own";
+    $("preset").hidden = known !== null || kind !== "preset";
+    if (known) {
+      $("knownYaml").value = A.toPresetUsage(known.values, name, radio.id, known.preset.file, true);
+      return;
+    }
     const [purpose, product, brand] = [$("purpose").value, $("product").value, $("brand").value];
     const file = A.presetFile(model, purpose, product);
     const preset = A.toPreset(model, purpose, product, brand);
     $("yaml").value = A.toYaml(model, name, radio.id);
     $("presetName").textContent = file;
     $("presetYaml").value = preset;
-    $("usageYaml").value = A.toPresetUsage(model, name, radio.id, file);
+    $("usageYaml").value = A.toPresetUsage(A.remoteValues(model), name, radio.id, file);
     // GitHub refuses very long addresses. A long preset has to be pasted there.
     let query = new URLSearchParams({ filename: file, value: preset });
     const fits = String(query).length < 6000;
@@ -545,32 +721,32 @@
   }
 
   $("finish").onclick = () => {
-    lockFrom(4);
+    lockFrom(5);
     const notes = [];
     if (model.layout.sequence) notes.push(`a counter that changes every ${model.interval} ms`);
     if (model.layout.checksum) notes.push(`a ${model.layout.checksum.type} checksum`);
     let info = `Recognised ${model.commands.length} key(s)`;
     info += notes.length ? `, ${notes.join(" and ")}.` : ". No counter or checksum was recognised, so packets are replayed as recorded.";
     if (model.missing.length) info += ` No usable packets for: ${model.missing.join(", ")}.`;
-    if (recordings.length < 2) info += " With only one key, the position of the key code is a guess.";
+    if (known) info = `Uses the preset ${known.preset.file} with the address and prefix of your remote.`;
+    else if (recordings.length < 2) info += " With only one key, the position of the key code is a guess.";
     $("resultInfo").textContent = info;
     showYaml();
-    unlock(4);
-    $("step4").scrollIntoView();
+    unlock(5);
+    $("step5").scrollIntoView();
   };
 
   for (const id of ["remoteName", "purpose", "product", "brand"]) $(id).oninput = showYaml;
   for (const kind of document.getElementsByName("kind"))
-    kind.onchange = () => {
-      $("own").hidden = kind.value !== "own";
-      $("preset").hidden = kind.value !== "preset";
-    };
+    kind.onchange = showYaml;
 
   run(null, async () => {
     radio = await call("info");
     $("radio").textContent = `Radio: ${radio.chip}${radio.id ? ` (${radio.id})` : ""}`;
     if (!radio.ready) throw new Error("The radio module was not found. Check its wiring and power.");
   });
+
+  loadList();
 
   for (const button of document.querySelectorAll("[data-copy]"))
     button.onclick = () => {

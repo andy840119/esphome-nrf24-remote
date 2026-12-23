@@ -8,6 +8,7 @@
 :root { color-scheme: light dark; --line: #8886; --soft: #8882; --accent: #0b6bcb; --bad: #c0392b; --good: #1e8449; --stop: #c62828; }
 @media (prefers-color-scheme: dark) { :root { --accent: #6ab0f3; --bad: #ff8a7a; --good: #6fcf97; } }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 1rem; }
 h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
 h3 { font-size: 1rem; margin: 1rem 0 .5rem; overflow-wrap: anywhere; }
@@ -91,7 +92,25 @@ about 30 cm of the radio module.</p>
 </template>
 
 <section id="step1">
-  <h2>1. Find the channel</h2>
+  <h2>1. Choose your remote</h2>
+  <p>A remote from the list needs only one key. Every other remote can be found step by step.</p>
+  <div class="row"><label>Remote <select id="remote"><option value="">Loading the list…</option></select></label></div>
+  <p id="remoteInfo"></p>
+  <div id="chipRow" class="row">
+    <label>Chip in the remote <select id="chip">
+      <option value="">I don't know</option>
+      <option value="xn297">XN297 family (for example Panchip PAN125C5V)</option>
+      <option value="raw">Another chip</option>
+    </select></label>
+  </div>
+  <div class="row"><button id="choose" class="main">Continue</button><button id="chooseStop" class="stop" hidden>Stop</button></div>
+  <div id="chooseDo" class="do" aria-live="polite"></div>
+  <progress id="chooseBar" max="1" value="0" hidden></progress>
+  <p id="chooseInfo"></p>
+</section>
+
+<section id="step2" class="locked">
+  <h2>2. Find the channel</h2>
   <p>First press nothing, then hold any key. Channels that get busier are candidates. Wi-Fi can confuse this. If you know the channel, skip the scan and add it below (2408 MHz is channel 8).</p>
   <div class="row"><button id="scan" class="main">Start</button></div>
   <div id="scanDo" class="do" aria-live="polite"></div>
@@ -104,11 +123,11 @@ about 30 cm of the radio module.</p>
   </div>
 </section>
 
-<section id="step2" class="locked">
-  <h2>2. Find the data rate and prefix</h2>
+<section id="step3" class="locked">
+  <h2>3. Find the data rate and prefix</h2>
   <p>Tries 1 Mbps, 2 Mbps and 250 kbps: the known XN297 format first, on the ticked channels and
   then on all others, and last any packet that keeps starting with the same bytes. This can take several minutes.</p>
-  <div class="row"><button id="detect" class="main">Start</button><button id="detectStop" hidden>Stop</button></div>
+  <div class="row"><button id="detect" class="main">Start</button><button id="detectStop" class="stop" hidden>Stop</button></div>
   <div id="detectDo" class="do" aria-live="polite"></div>
   <progress id="detectBar" max="1" value="0" hidden></progress>
   <p id="detectInfo"></p>
@@ -122,8 +141,12 @@ about 30 cm of the radio module.</p>
   </details>
 </section>
 
-<section id="step3" class="locked">
-  <h2>3. Record and test the keys</h2>
+<section id="step4" class="locked">
+  <h2>4. Record and test the keys</h2>
+  <div id="match" class="note" hidden><span id="matchText"></span>
+    <div class="row"><button id="matchUse">Use its key codes</button></div></div>
+  <p id="knownHelp" hidden>The key codes come from the list, so there is nothing to record.</p>
+  <div id="recorder">
   <p>Name a key and record it, one key at a time: three short presses, then one long press. The page counts them as
   they arrive. Record at least two keys, so the page can tell the key code from
   the bytes that never change.</p>
@@ -138,6 +161,7 @@ about 30 cm of the radio module.</p>
   </div>
   <div id="recordDo" class="do" aria-live="polite"></div>
   <progress id="recordBar" max="1" value="0" hidden></progress>
+  </div>
   <ul id="keys"></ul>
   <p id="testHelp" hidden>Test every key: the radio sends it, and the lamp or fan should react as it does to the remote.
   When all keys work, go on.</p>
@@ -145,13 +169,19 @@ about 30 cm of the radio module.</p>
   <div class="row"><button id="finish" class="main" disabled>The keys work, show the YAML</button></div>
 </section>
 
-<section id="step4" class="locked">
-  <h2>4. Copy the YAML</h2>
+<section id="step5" class="locked">
+  <h2>5. Copy the YAML</h2>
   <p id="resultInfo"></p>
   <div class="row"><label>Remote name <input id="remoteName" value="light"></label></div>
-  <div class="row" role="radiogroup" aria-label="Kind of YAML">
+  <div id="kinds" class="row" role="radiogroup" aria-label="Kind of YAML">
     <label><input type="radio" name="kind" value="own" checked> Only for my configuration</label>
     <label><input type="radio" name="kind" value="preset"> A preset to share, and how to use it</label>
+  </div>
+  <div id="known" hidden>
+    <textarea id="knownYaml" readonly spellcheck="false" aria-label="YAML that uses the preset"></textarea>
+    <div class="row"><button class="main" data-copy="knownYaml">Copy</button><span class="good"></span></div>
+    <div class="note">Paste this into your ESPHome configuration, remove the <code>rf_remote_learner:</code> line, and
+    install. If you already have a <code>packages:</code> block, add only the lines below it.</div>
   </div>
   <div id="own">
   <textarea id="yaml" readonly spellcheck="false" aria-label="Suggested YAML"></textarea>
@@ -183,6 +213,7 @@ about 30 cm of the radio module.</p>
 </section>
 
 <script src="analysis.js"></script>
+<script src="presets.js"></script>
 <script src="wizard.js"></script>
 </body>
 </html>

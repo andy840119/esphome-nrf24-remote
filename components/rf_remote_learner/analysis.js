@@ -680,36 +680,46 @@ const Analysis = (() => {
     return out.join("\n") + "\n" + toYaml(model, "", "", true);
   }
 
-  /** How a configuration uses the preset, with the values of the captured remote. */
-  function toPresetUsage(model, remoteName, radioId, file) {
+  /**
+   * How a configuration uses the preset `file`. `values` belong to this remote. `published`: the
+   * preset is in the repository already.
+   */
+  function toPresetUsage(values, remoteName, radioId, file, published = false) {
     const id = remoteId(remoteName);
     const vars = [
       `remote_id: ${id}`,
-      ...remoteValues(model).map((v) => `${v.name}: "${v.value}"   # your remote: ${v.note}`),
+      ...values.map((v) => `${v.name}: "${v.value}"   # your remote: ${v.note}`),
       '# name_prefix: "Bedroom "   # optional: text in front of every entity name',
       "# device_id: bedroom_light_device   # optional: an ESPHome sub-device for this remote",
     ];
-    const out = [];
-    out.push("packages:");
-    out.push(`  ${id}: !include`);
-    out.push(`    file: ${file}   # the preset, saved next to this configuration`);
-    out.push("    vars:");
-    out.push(...vars.map((v) => `      ${v}`));
+    const fromGitHub = [
+      "packages:",
+      `  ${id}:`,
+      "    url: https://github.com/andy840119/esphome-nrf24-remote",
+      "    files:",
+      `      - path: remotes/${file}`,
+      "        vars:",
+      ...vars.map((v) => `          ${v}`),
+    ];
+    const fromFile = [
+      "packages:",
+      `  ${id}: !include`,
+      `    file: ${file}   # the preset, saved next to this configuration`,
+      "    vars:",
+      ...vars.map((v) => `      ${v}`),
+    ];
+    const out = published ? fromGitHub : fromFile;
     if (radioId) {
       out.push("");
       out.push("rf_remote:");
       out.push(`  - id: !extend ${id}`);
       out.push(`    radio: ${radioId}`);
     }
-    out.push("");
-    out.push("# Once the preset is in the repository, use this instead of the packages block above:");
-    out.push("# packages:");
-    out.push(`#   ${id}:`);
-    out.push("#     url: https://github.com/andy840119/esphome-nrf24-remote");
-    out.push("#     files:");
-    out.push(`#       - path: remotes/${file}`);
-    out.push("#         vars:");
-    out.push(...vars.map((v) => `#           ${v}`));
+    if (!published) {
+      out.push("");
+      out.push("# Once the preset is in the repository, use this instead of the packages block above:");
+      out.push(...fromGitHub.map((line) => `# ${line}`));
+    }
     return out.join("\n") + "\n";
   }
 
@@ -745,7 +755,9 @@ const Analysis = (() => {
     toYaml,
     presetFile,
     toPreset,
+    remoteValues,
     toPresetUsage,
+    sumOf,
     rankChannels,
   };
 })();

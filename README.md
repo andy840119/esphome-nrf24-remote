@@ -356,13 +356,17 @@ rf_remote_learner:                  # This component: turns the capture page on.
 #     password: !secret web_password
 ```
 
-The page only exists while the block is in your configuration. It guides you through four steps
+The page only exists while the block is in your configuration. It guides you through five steps
 and ends with the YAML for your remote:
 
-1. Find the channel, by comparing the air with and without a key held down. Skip this if you know it.
-2. Find the data rate and the bytes every packet starts with.
-3. Record a short and a long press of every key, and send each key as a test.
-4. Copy the YAML. There are two kinds:
+1. Choose your remote from the list of [presets](remotes/). Then one key press is enough: the page reads
+   your remote's address and prefix, lets you test the keys, and gives you the YAML that uses the preset.
+   If it is not in the list, choose the chip in the remote, or "I don't know", and go on:
+2. Find the channel, by comparing the air with and without a key held down. Skip this if you know it.
+3. Find the data rate and the bytes every packet starts with.
+4. Record a short and a long press of every key, and send each key as a test. If the packets look like a
+   remote from the list, the page offers its key codes instead.
+5. Copy the YAML. For a remote you recorded there are two kinds:
    - **Only for my configuration:** one `rf_remote:` block with everything in it.
    - **A preset to share:** a file for [`remotes/`](remotes/) that describes the model, plus an example
      that uses it. The address and prefix bytes can differ for every remote, so they are not in the
@@ -388,6 +392,9 @@ Those and remotes with longer packets may need a microcontroller such as the nRF
 
 Anyone on your network can open the page and transmit with it, unless ESPHome's `web_server:` is
 configured with `auth:`. How it works: [`docs/capture-wizard.md`](docs/capture-wizard.md).
+
+The list comes from this repository. Your browser loads it from GitHub, so a new preset shows up without
+installing again. Without internet the page still works, but has no list.
 
 ## Limitations
 
