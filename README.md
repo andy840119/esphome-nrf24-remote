@@ -27,10 +27,9 @@ This component splits that job into layers:
 One radio module can emulate any number of remotes. Transmissions are queued and sent one at a
 time without blocking the ESPHome main loop.
 
-To find out what your remote sends, use a sniffer first. For XN297-based remotes, see
-[UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer) (nRF52840 firmware).
-Receiving / learning directly with the nRF24 module is not planned for now; see
-[Limitations](#limitations).
+To find out what your remote sends, use the [capture page](#capture-your-remote). It only works
+for simple remotes; for the others, use an nRF52840 sniffer such as
+[UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer).
 
 ## Supported chips
 
@@ -74,6 +73,7 @@ If most supported chips end up outside group 1, the project may be renamed.
 esphome-nrf24-remote/
 ├── components/
 │   ├── rf_remote_nrf24/    # Radio driver: SPI, CE pin, init, non-blocking TX queue
+│   ├── rf_remote_learner/  # Optional web page that captures a remote and suggests its YAML
 │   └── rf_remote/          # Remotes, commands, HA entities, actions
 │       └── framing/        # On-air formats (xn297, ...)
 ├── remotes/                # Ready-made remote presets (ESPHome packages)
@@ -157,9 +157,23 @@ built-in one. A generic name like `nrf24` could clash with another library, so e
 this component starts with `rf_remote`.
 
 **Why there is no `id` on `rf_remote_nrf24`:** a remote finds the radio automatically when the
-device has only one, which is the normal case. Two modules of the same chip on one board are not supported.
-The `radio:` option on a remote only becomes necessary if a later version supports mixing chip
-families (for example one `rf_remote_nrf24` and one `rf_remote_cc2500`) on the same device.
+device has only one, which is the normal case.
+If the device has more than one radio module, give each an `id` and choose one with `radio:`:
+
+```yaml
+rf_remote_nrf24:
+  - id: radio_a
+    cs_pin: GPIO5
+    ce_pin: GPIO4
+  - id: radio_b
+    cs_pin: GPIO17
+    ce_pin: GPIO16
+
+rf_remote:
+  - id: my_remote
+    radio: radio_a                  # also available on rf_remote_learner
+    # ...
+```
 
 To change something that is not a variable, use ESPHome's built-in `!extend` on the remote's ID,
 or `!remove` to drop an entity:
@@ -220,6 +234,15 @@ rf_remote:                          # This component: one entry per physical rem
 ```
 
 Full example: [`examples/uev250-ceiling-light.yaml`](examples/uev250-ceiling-light.yaml)
+
+Framing types:
+
+| `type` | Options | What is sent |
+|---|---|---|
+| `xn297` | `address`, `scrambled` | XN297 sync word, address, payload and CRC |
+| `raw` | `sync` | A preamble, the `sync` bytes and the payload, exactly as written (32 bytes at most) |
+
+A `code` is one byte (`0x06`) or several (`"8B 30 5F"`). All codes of a remote have the same length.
 
 Placeholders in `payload.format`:
 
@@ -298,11 +321,77 @@ api:
             duration: !lambda "return duration_ms;"
 ```
 
+## Capture your remote
+
+Add `rf_remote_learner:` to your configuration, install, and open `http://<device address>/learn`:
+
+```yaml
+spi:                                # ESPHome built-in: the SPI bus the radio module is wired to
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+rf_remote_nrf24:                    # This component: the radio module, also used for receiving
+  # id: radio_a                     # Name of this radio. Only needed if there are several.
+  cs_pin: GPIO5
+  ce_pin: GPIO4
+# With several radios, write a list instead and give each one an id:
+# rf_remote_nrf24:
+#   - id: radio_a
+#     cs_pin: GPIO5
+#     ce_pin: GPIO4
+#   - id: radio_b
+#     cs_pin: GPIO17
+#     ce_pin: GPIO16
+
+rf_remote_learner:                  # This component: turns the capture page on. Without this line
+                                    # there is no page. Remove it when you are done: it uses memory,
+                                    # and anyone on your network can open the page.
+  # radio: radio_a                  # Which radio to capture with: an `id` from rf_remote_nrf24
+                                    # above. Only needed if there are several. The page shows it.
+
+# web_server:                       # ESPHome built-in, optional: the page works without it.
+#   auth:                           # Add it to protect the page with a login.
+#     username: admin
+#     password: !secret web_password
+```
+
+The page only exists while the block is in your configuration. It guides you through four steps
+and ends with the YAML for your remote:
+
+1. Find the channel, by comparing the air with and without a key held down. Skip this if you know it.
+2. Find the data rate and the bytes every packet starts with.
+3. Record a short and a long press of every key, and send each key as a test.
+4. Copy the YAML. There are two kinds:
+   - **Only for my configuration:** one `rf_remote:` block with everything in it.
+   - **A preset to share:** a file for [`remotes/`](remotes/) that describes the model, plus an example
+     that uses it. The address and prefix bytes can differ for every remote, so they are not in the
+     preset; they stay in your configuration as `vars:`:
+
+     ```yaml
+     packages:
+       remote_bedroom: !include
+         file: xn297-light-UEV250.yaml            # the preset from the page, saved next to this file
+         vars:
+           remote_id: remote_bedroom
+           address: "CC:CC:CC:CC:CC"              # your remote
+           payload_prefix: "42 4B 72 00 07 4E 00"   # your remote
+     ```
+
+     The page has a link that opens the preset as a new file on GitHub, so others can use it too. See
+     [Adding a remote](remotes/README.md#adding-a-remote).
+
+**It is for simple remotes only:** packets of 32 bytes at most that start with a normal preamble.
+XN297 remotes that send a long carrier first (the UEV250 is one) are tried in an experimental way.
+Those and remotes with longer packets may need a microcontroller such as the nRF52840; see
+[UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer).
+
+Anyone on your network can open the page and transmit with it, unless ESPHome's `web_server:` is
+configured with `auth:`. How it works: [`docs/capture-wizard.md`](docs/capture-wizard.md).
+
 ## Limitations
 
-- **Transmit only.** Some remotes (including the UEV250) send a long unmodulated carrier instead
-  of a normal preamble. The nRF24 has a 32-byte receive limit, so the trick the nRF52840 sniffer
-  uses to work around this is not possible. Use the sniffer to capture codes.
+- The device cannot tell whether a lamp or fan reacted: these remotes only send, nothing answers.
 - One transmission at a time. Commands from several remotes are queued.
 - Only remotes without encryption or rolling codes can be cloned.
 - BLE remotes (common on newer ceiling lights) and Zigbee remotes are out of scope.

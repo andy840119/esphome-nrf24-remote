@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capture a remote</title>
+<style>
+:root { color-scheme: light dark; --line: #8886; --soft: #8882; --accent: #0b6bcb; --bad: #c0392b; --good: #1e8449; --stop: #c62828; }
+@media (prefers-color-scheme: dark) { :root { --accent: #6ab0f3; --bad: #ff8a7a; --good: #6fcf97; } }
+* { box-sizing: border-box; }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+h3 { font-size: 1rem; margin: 1rem 0 .5rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+section { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+section.locked { opacity: .5; }
+section.locked > :not(h2) { display: none; }
+button, input, select, textarea { font: inherit; padding: .5rem .75rem; border-radius: 6px; border: 1px solid var(--line); max-width: 100%; }
+button { cursor: pointer; background: var(--soft); color: inherit; }
+button.main { background: var(--accent); color: Canvas; border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+textarea { width: 100%; height: 22rem; font: 13px/1.4 ui-monospace, monospace; white-space: pre; }
+.note { background: var(--soft); border-radius: 6px; padding: .6rem .8rem; margin: .5rem 0; }
+.do { font-size: 1.15rem; font-weight: 600; min-height: 1.6em; margin: .75rem 0 .25rem; }
+/* What to do with the remote right now: a moving picture and two or three words. */
+.cue { display: flex; gap: 1rem; align-items: center; margin: .75rem 0; padding: .75rem 1rem; border-radius: 8px;
+  border: 2px solid var(--accent); background: var(--soft); }
+.cue svg { width: 4.5rem; height: 5.5rem; flex: none; overflow: visible; }
+.cue b { display: block; font-size: 1.6rem; line-height: 1.2; }
+.cue span { font-size: 1.2rem; }
+.cue.wait { background: var(--stop); border-color: var(--stop); color: #fff; }
+.cue.release { border-color: var(--good); }
+.cue .body { fill: none; stroke: currentColor; stroke-width: 3; }
+.cue .key { fill: var(--accent); }
+.cue .finger { fill: currentColor; stroke: Canvas; stroke-width: 2; }
+.cue .wave { fill: none; stroke: var(--accent); stroke-width: 3; opacity: 0; }
+.cue .ban { display: none; fill: none; stroke: currentColor; stroke-width: 5; }
+.cue.wait .ban { display: inline; }
+.cue.wait .finger, .cue.wait .wave { display: none; }
+.cue.wait .key { fill: currentColor; opacity: .5; }
+.cue .finger { transform: translateY(-12px); }
+.cue.hold .finger { transform: none; }
+.cue.hold .key, .cue.click .key { transform-origin: 32px 46px; }
+.cue.hold .key { transform: scaleY(.5); }
+.cue.hold .wave { animation: wave 1s ease-out infinite; }
+.cue.click .finger { animation: tap 1.2s ease-in-out infinite; }
+.cue.click .key { animation: dip 1.2s ease-in-out infinite; }
+.cue.click .wave { animation: wave 1.2s ease-out .5s infinite; }
+.cue.release .finger { animation: lift 1.2s ease-out infinite; }
+@keyframes tap { 0%, 30%, 70%, 100% { transform: translateY(-12px); } 45%, 55% { transform: none; } }
+@keyframes dip { 0%, 40%, 60%, 100% { transform: none; } 45%, 55% { transform: scaleY(.5); } }
+@keyframes wave { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+@keyframes lift { 0%, 20% { transform: none; } 70%, 100% { transform: translateY(-12px); } }
+.cue .wave { transform-origin: 32px 46px; }
+@media (prefers-reduced-motion: reduce) { .cue * { animation: none !important; } }
+.bad { color: var(--bad); }
+.good { color: var(--good); }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
+.bar { height: .6rem; background: var(--soft); border-radius: 3px; flex: 1; min-width: 5rem; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.channel { display: flex; gap: .5rem; align-items: center; }
+.channel span { width: 11rem; }
+progress { width: 100%; }
+code { font: 14px ui-monospace, monospace; overflow-wrap: anywhere; }
+ul { padding-left: 1.2rem; margin: .5rem 0; }
+</style>
+</head>
+<body>
+<h1>Capture a remote</h1>
+<p>Record what your 2.4 GHz remote sends and get the YAML to send it from this device. Keep the remote within
+about 30 cm of the radio module.</p>
+<p id="radio"></p>
+<div class="note">
+  <b>For simple remotes only.</b> The nRF24 can capture short packets (32 bytes at most) that start with a normal
+  preamble. Remotes that send a long carrier first (the Everlight UEV250 is one) are tried in an experimental way.
+  Those and remotes with longer packets may need a microcontroller such as the nRF52840:
+  <a href="https://github.com/andy840119/UEV250-xn297-sniffer">UEV250-xn297-sniffer</a>.
+  Bluetooth and Zigbee remotes, rolling codes and encryption are not supported.
+</div>
+<p id="error" class="bad" role="alert"></p>
+
+<template id="cue">
+  <svg viewBox="0 -13 64 78" aria-hidden="true">
+    <circle class="wave" cx="32" cy="46" r="18"/>
+    <path class="body" d="M6 62V54a4 4 0 0 1 4-4h44a4 4 0 0 1 4 4v8"/>
+    <rect class="key" x="20" y="40" width="24" height="9" rx="3"/>
+    <path class="finger" d="M26 38V21a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5h20a5 5 0 0 1 5 5v11a5 5 0 0 1-5 5h-8v17a6 6 0 0 1-12 0z"/>
+    <g class="ban"><circle cx="32" cy="34" r="27"/><path d="M13 15l38 38"/></g>
+  </svg>
+  <div><b></b><span></span></div>
+</template>
+
+<section id="step1">
+  <h2>1. Find the channel</h2>
+  <p>First press nothing, then hold any key. Channels that get busier are candidates. Wi-Fi can confuse this. If you know the channel, skip the scan and add it below (2408 MHz is channel 8).</p>
+  <div class="row"><button id="scan" class="main">Start</button></div>
+  <div id="scanDo" class="do" aria-live="polite"></div>
+  <progress id="scanBar" max="1" value="0" hidden></progress>
+  <div id="channels"></div>
+  <div class="row">
+    <label>Add a channel <input id="addChannel" type="number" min="0" max="125" style="width:6rem"></label>
+    <button id="addChannelButton">Add</button>
+    <button id="useChannels" class="main">Use the ticked channels</button>
+  </div>
+</section>
+
+<section id="step2" class="locked">
+  <h2>2. Find the data rate and prefix</h2>
+  <p>Tries 1 Mbps, 2 Mbps and 250 kbps: the known XN297 format first, on the ticked channels and
+  then on all others, and last any packet that keeps starting with the same bytes. This can take several minutes.</p>
+  <div class="row"><button id="detect" class="main">Start</button><button id="detectStop" hidden>Stop</button></div>
+  <div id="detectDo" class="do" aria-live="polite"></div>
+  <progress id="detectBar" max="1" value="0" hidden></progress>
+  <p id="detectInfo"></p>
+  <details>
+    <summary>I already know them</summary>
+    <div class="row">
+      <label>Rate <select id="manualRate"></select></label>
+      <label>First bytes on the air, in hex (3 or more) <input id="manualSync" placeholder="B9 A1 99"></label>
+      <button id="manualUse">Use</button>
+    </div>
+  </details>
+</section>
+
+<section id="step3" class="locked">
+  <h2>3. Record and test the keys</h2>
+  <p>Name a key and record it, one key at a time: three short presses, then one long press. The page counts them as
+  they arrive. Record at least two keys, so the page can tell the key code from
+  the bytes that never change.</p>
+  <div class="row">
+    <input id="keyName" list="keyNames" placeholder="Key name, e.g. Power on" aria-label="Key name">
+    <datalist id="keyNames">
+      <option>Power on<option>Power off<option>Power toggle<option>Night<option>Brightness up<option>Brightness down
+      <option>Warmer<option>Cooler<option>Up<option>Down<option>Left<option>Right<option>Center<option>Speed up
+      <option>Speed down<option>Timer
+    </datalist>
+    <button id="record" class="main">Record this key</button>
+  </div>
+  <div id="recordDo" class="do" aria-live="polite"></div>
+  <progress id="recordBar" max="1" value="0" hidden></progress>
+  <ul id="keys"></ul>
+  <p id="testHelp" hidden>Test every key: the radio sends it, and the lamp or fan should react as it does to the remote.
+  When all keys work, go on.</p>
+  <p id="testDo" aria-live="polite"></p>
+  <div class="row"><button id="finish" class="main" disabled>The keys work, show the YAML</button></div>
+</section>
+
+<section id="step4" class="locked">
+  <h2>4. Copy the YAML</h2>
+  <p id="resultInfo"></p>
+  <div class="row"><label>Remote name <input id="remoteName" value="light"></label></div>
+  <div class="row" role="radiogroup" aria-label="Kind of YAML">
+    <label><input type="radio" name="kind" value="own" checked> Only for my configuration</label>
+    <label><input type="radio" name="kind" value="preset"> A preset to share, and how to use it</label>
+  </div>
+  <div id="own">
+  <textarea id="yaml" readonly spellcheck="false" aria-label="Suggested YAML"></textarea>
+  <div class="row"><button class="main" data-copy="yaml">Copy</button><span class="good"></span></div>
+  <div class="note">Paste this into your ESPHome configuration, remove the <code>rf_remote_learner:</code> line, and
+  install. If you already have an <code>rf_remote:</code> block, add only the lines from <code>- id:</code> on.</div>
+  </div>
+  <div id="preset" hidden>
+    <p>The preset describes the model and can be shared. The bytes that can differ for every remote (its address and
+    prefix) are not in it: they stay in your own configuration.</p>
+    <div class="row">
+      <label>Controls <select id="purpose">
+        <option>light<option>fan<option>fan-light<option>curtain<option>switch<option>heater<option>multi
+      </select></label>
+      <label>Brand <input id="brand" placeholder="Everlight"></label>
+      <label>Model <input id="product" placeholder="UEV250"></label>
+    </div>
+    <h3>Preset: <code id="presetName"></code></h3>
+    <textarea id="presetYaml" readonly spellcheck="false" aria-label="Preset YAML"></textarea>
+    <div class="row"><button class="main" data-copy="presetYaml">Copy</button><span class="good"></span></div>
+    <h3>Your configuration</h3>
+    <textarea id="usageYaml" readonly spellcheck="false" aria-label="YAML that uses the preset"></textarea>
+    <div class="row"><button class="main" data-copy="usageYaml">Copy</button><span class="good"></span></div>
+    <div class="note"><b>Share it:</b> save the preset, try it with the second block, and fill in the “Tested” line.
+      Then <a id="propose" target="_blank" rel="noopener">propose it on GitHub</a> (needs a GitHub account; nothing is
+      sent until you confirm there).
+      <span id="proposePaste" hidden>This preset is too long for the link: copy it and paste it there.</span></div>
+  </div>
+</section>
+
+<script src="analysis.js"></script>
+<script src="wizard.js"></script>
+</body>
+</html>

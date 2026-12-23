@@ -5,14 +5,17 @@ Each item says what was decided and why, so later changes do not undo it by acci
 
 ## Scope
 
-- **Transmit only.** The component clones remotes; it does not learn them. Codes are captured
-  with the nRF52840 sniffer in [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer).
-- **Why no receive on nRF24:** the UEV250 remote sends a long unmodulated carrier instead of a
+- **Sending is the main job; receiving is only for capturing.** `rf_remote_learner` captures simple
+  remotes with the nRF24 (see [`capture-wizard.md`](capture-wizard.md)). The rest is captured with the
+  nRF52840 sniffer in [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer).
+- **Why the nRF24 cannot capture every remote:** the UEV250 remote sends a long unmodulated carrier instead of a
   `0101` preamble before the XN297 sync word, so a 1 Mbps receiver never locks. The sniffer works
   around it by receiving at 2 Mbps with sync `55 55 55`, capturing 160 bytes and decimating 2:1.
-  The nRF24 receives at most 32 bytes per packet, so this trick does not fit. Ordinary XN297
+  The packet itself is short (20 bytes), but doubled it is 40 and the nRF24 stores at most 32 bytes, so
+  this trick does not fit as is. The capture page tries it in sections (experimental, see
+  [`capture-wizard.md`](capture-wizard.md)). Ordinary XN297
   transmitters with a normal preamble can be received by an nRF24 (DIY-Multiprotocol XN297Dump
-  does this), so receive may be added later for other remotes, but it is not planned.
+  does this), and so can other formats with a normal preamble.
 - **Out of scope:** 433 MHz OOK fixed-code remotes (EV1527, PT2262; ESPHome's built-in
   `remote_transmitter` already handles them), BLE remotes (use the ESP32's own Bluetooth), Zigbee
   remotes (802.15.4, not possible with nRF24), and remotes with encryption or rolling codes.
@@ -37,9 +40,9 @@ Each item says what was decided and why, so later changes do not undo it by acci
   generic name such as `nrf24` could clash, so the radio block is `rf_remote_nrf24`, and future
   chips follow `rf_remote_<chip family>` (e.g. `rf_remote_cc2500`).
 - Component names must be valid Python identifiers (cannot start with a digit).
-- **One radio per device, no `id` on the radio block.** Two modules of the same chip on one board
-  is not a realistic case, and ESPHome resolves the only instance automatically. A `radio:` option
-  on `rf_remote` would only be needed if mixing chip families on one device is ever supported.
+- **Several radios are allowed, chosen by `radio:`.** The radio block may be a list, and `rf_remote` and
+  `rf_remote_learner` take `radio: <id>`. With a single radio neither the id nor `radio:` is needed. With
+  several, leaving `radio:` out is a configuration error (ESPHome checks this itself).
 
 ## XN297 framing
 
@@ -112,6 +115,10 @@ Each item says what was decided and why, so later changes do not undo it by acci
 - File naming `<ic>-<purpose>-<model>.yaml`; `<ic>` is the original remote's protocol (= the
   framing type), `<purpose>` must be listed in `remotes/purposes.md`.
 - Hold keys are named `<key>_hold`.
+- Values that can differ per remote (`address` or `sync`, `payload_prefix`) are set in the user's
+  configuration and have no default in new presets. A default would be the ID of whoever captured the
+  remote, and forgetting the variable would give a remote that silently does nothing.
+- The capture page writes presets in this form, so users can submit what they captured.
 - Channels are part of the preset (same for every remote of a model); users should not need to
   change them.
 

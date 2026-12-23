@@ -1,4 +1,4 @@
-"""rf_remote_nrf24: nRF24L01(+) radio module for rf_remote (transmit only)."""
+"""rf_remote_nrf24: nRF24L01(+) radio module for rf_remote."""
 
 from esphome import pins
 import esphome.codegen as cg
@@ -9,6 +9,7 @@ from esphome.const import CONF_ID
 CODEOWNERS = ["@andy840119"]
 DEPENDENCIES = ["spi"]
 AUTO_LOAD = ["rf_remote"]
+MULTI_CONF = True
 
 CONF_CE_PIN = "ce_pin"
 CONF_PA_LEVEL = "pa_level"

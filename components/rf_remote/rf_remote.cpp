@@ -155,9 +155,14 @@ void RfRemote::setup() {
 
 void RfRemote::dump_config() {
   ESP_LOGCONFIG(TAG, "RF remote:");
-  ESP_LOGCONFIG(TAG, "  Framing: XN297%s", this->scrambled_ ? " (scrambled)" : "");
   char hex[32 * 3 + 1];
-  ESP_LOGCONFIG(TAG, "  Address: %s", format_hex_pretty_to(hex, this->address_.data(), this->address_.size(), ' '));
+  if (this->framing_ == Framing::RAW) {
+    ESP_LOGCONFIG(TAG, "  Framing: raw");
+    ESP_LOGCONFIG(TAG, "  Sync: %s", format_hex_pretty_to(hex, this->sync_.data(), this->sync_.size(), ' '));
+  } else {
+    ESP_LOGCONFIG(TAG, "  Framing: XN297%s", this->scrambled_ ? " (scrambled)" : "");
+    ESP_LOGCONFIG(TAG, "  Address: %s", format_hex_pretty_to(hex, this->address_.data(), this->address_.size(), ' '));
+  }
   ESP_LOGCONFIG(TAG, "  Payload template: %s",
                 format_hex_pretty_to(hex, this->payload_.data(), this->payload_.size(), ' '));
   ESP_LOGCONFIG(TAG, "  Channels: %u, frame interval: %" PRIu32 " ms, max hold: %" PRIu32 " ms",
@@ -166,7 +171,7 @@ void RfRemote::dump_config() {
     ESP_LOGCONFIG(TAG, "  Command '%s'%s", c.id.c_str(), c.hold ? " (hold)" : "");
 }
 
-void RfRemote::add_key(const char *id, uint8_t code, uint16_t frames) {
+void RfRemote::add_key(const char *id, const std::vector<uint8_t> &code, uint16_t frames) {
   Command c;
   c.id = id;
   c.hold = false;
@@ -174,14 +179,15 @@ void RfRemote::add_key(const char *id, uint8_t code, uint16_t frames) {
   this->commands_.push_back(std::move(c));
 }
 
-void RfRemote::add_hold_key(const char *id, bool has_start, uint8_t start_code, uint16_t start_frames, bool has_loop,
-                            uint8_t loop_code, bool has_end, uint8_t end_code, uint16_t end_frames) {
+void RfRemote::add_hold_key(const char *id, const std::vector<uint8_t> &start_code, uint16_t start_frames,
+                            const std::vector<uint8_t> &loop_code, const std::vector<uint8_t> &end_code,
+                            uint16_t end_frames) {
   Command c;
   c.id = id;
   c.hold = true;
-  c.start = {has_start, start_code, start_frames};
-  c.loop = {has_loop, loop_code, 0};
-  c.end = {has_end, end_code, end_frames};
+  c.start = {!start_code.empty(), start_code, start_frames};
+  c.loop = {!loop_code.empty(), loop_code, 0};
+  c.end = {!end_code.empty(), end_code, end_frames};
   this->commands_.push_back(std::move(c));
 }
 
@@ -212,12 +218,12 @@ void RfRemote::send(const std::string &command, uint32_t duration_ms, std::funct
   this->radio_->enqueue(std::make_unique<SendJob>(this, c, duration_ms, std::move(done)));
 }
 
-void RfRemote::build_packet(uint8_t code, Packet &out) const {
+void RfRemote::build_packet(const std::vector<uint8_t> &code, Packet &out) const {
   uint8_t payload[32];
   const size_t n = this->payload_.size();
   std::memcpy(payload, this->payload_.data(), n);
   if (this->code_index_ >= 0)
-    payload[this->code_index_] = code;
+    std::memcpy(payload + this->code_index_, code.data(), code.size());
   if (this->seq_index_ >= 0)
     payload[this->seq_index_] = this->seq_;
   if (this->sum_index_ >= 0) {
@@ -230,6 +236,14 @@ void RfRemote::build_packet(uint8_t code, Packet &out) const {
       }
     }
     payload[this->sum_index_] = sum;
+  }
+
+  if (this->framing_ == Framing::RAW) {
+    // The radio's 55 55 55 is the preamble; everything after it is sent as configured.
+    std::memcpy(out.data, this->sync_.data(), this->sync_.size());
+    std::memcpy(out.data + this->sync_.size(), payload, n);
+    out.len = static_cast<uint8_t>(this->sync_.size() + n);
+    return;
   }
 
   // XN297: the radio already sends 55 55 55; add two more 55 bytes as preamble for the XN297

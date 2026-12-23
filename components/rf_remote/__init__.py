@@ -16,12 +16,15 @@ from esphome.core import ID
 CODEOWNERS = ["@andy840119"]
 AUTO_LOAD = ["button"]
 MULTI_CONF = True
+# Loaded by the radio block even without a remote, e.g. while a remote is still being captured.
+MULTI_CONF_NO_DEFAULT = True
 
 CONF_RADIO = "radio"
 CONF_FRAMING = "framing"
 CONF_TYPE = "type"
 CONF_DATA_RATE = "data_rate"
 CONF_CHANNELS = "channels"
+CONF_SYNC = "sync"
 CONF_SCRAMBLED = "scrambled"
 CONF_PAYLOAD = "payload"
 CONF_FORMAT = "format"
@@ -63,7 +66,7 @@ DATA_RATES = {
     "2mbps": DataRate.RATE_2MBPS,
 }
 Framing = rf_remote_ns.enum("Framing", is_class=True)
-FRAMINGS = {"xn297": Framing.XN297}
+FRAMINGS = {"xn297": Framing.XN297, "raw": Framing.RAW}
 ChecksumType = rf_remote_ns.enum("ChecksumType", is_class=True)
 CHECKSUM_TYPES = {
     "none": ChecksumType.NONE,
@@ -93,6 +96,23 @@ def xn297_address(value):
     if not 3 <= len(data) <= 5:
         raise cv.Invalid("XN297 address must be 3 to 5 bytes")
     return data
+
+
+def sync_bytes(value):
+    data = hex_bytes(value)
+    if not data:
+        raise cv.Invalid("sync needs at least 1 byte")
+    return data
+
+
+def code_bytes(value):
+    """Accept one byte (0x06) or several ("8B 30 5F"). Returns a list of ints."""
+    if isinstance(value, str) and not value.strip().lower().startswith("0x"):
+        data = hex_bytes(value)
+        if not data:
+            raise cv.Invalid("code is empty")
+        return data
+    return [cv.hex_uint8_t(value)]
 
 
 def payload_format(value):
@@ -166,16 +186,16 @@ def inject_device_id(config):
 
 PHASE_SCHEMA = cv.Schema(
     {
-        cv.Required(CONF_CODE): cv.hex_uint8_t,
+        cv.Required(CONF_CODE): code_bytes,
         cv.Optional(CONF_FRAMES, default=1): cv.int_range(min=1, max=1000),
     }
 )
-LOOP_SCHEMA = cv.Schema({cv.Required(CONF_CODE): cv.hex_uint8_t})
+LOOP_SCHEMA = cv.Schema({cv.Required(CONF_CODE): code_bytes})
 
 KEY_SCHEMA = cv.Schema(
     {
         cv.Required(CONF_ID): cv.string_strict,
-        cv.Required(CONF_CODE): cv.hex_uint8_t,
+        cv.Required(CONF_CODE): code_bytes,
         cv.Optional(CONF_FRAMES, default=2): cv.int_range(min=1, max=1000),
         cv.Optional(CONF_BUTTON): button.button_schema(RfRemoteButton),
     }
@@ -230,16 +250,28 @@ COMMANDS_SCHEMA = cv.All(
     unique_command_ids,
 )
 
-FRAMING_SCHEMA = cv.Schema(
+FRAMING_BASE_SCHEMA = cv.Schema(
     {
-        cv.Optional(CONF_TYPE, default="xn297"): cv.enum(FRAMINGS, lower=True),
-        cv.Required(CONF_ADDRESS): xn297_address,
         cv.Optional(CONF_DATA_RATE, default="1mbps"): cv.enum(DATA_RATES, lower=True),
         cv.Required(CONF_CHANNELS): cv.All(
             cv.ensure_list(channel), cv.Length(min=1)
         ),
-        cv.Optional(CONF_SCRAMBLED, default=True): cv.boolean,
     }
+)
+
+FRAMING_SCHEMA = cv.typed_schema(
+    {
+        "xn297": FRAMING_BASE_SCHEMA.extend(
+            {
+                cv.Required(CONF_ADDRESS): xn297_address,
+                cv.Optional(CONF_SCRAMBLED, default=True): cv.boolean,
+            }
+        ),
+        # Sent as is after a 0101 preamble: no scrambling, no CRC.
+        "raw": FRAMING_BASE_SCHEMA.extend({cv.Required(CONF_SYNC): sync_bytes}),
+    },
+    lower=True,
+    default_type="xn297",
 )
 
 PAYLOAD_SCHEMA = cv.Schema(
@@ -268,13 +300,42 @@ PAYLOAD_SCHEMA = cv.Schema(
 )
 
 
+def command_codes(config):
+    """Every code used by the commands of a remote."""
+    commands = config[CONF_COMMANDS]
+    codes = [key[CONF_CODE] for key in commands[CONF_KEYS]]
+    for key in commands[CONF_HOLD_KEYS]:
+        codes += [
+            key[phase][CONF_CODE]
+            for phase in (CONF_START, CONF_LOOP, CONF_END)
+            if phase in key
+        ]
+    return codes
+
+
+def expand_format(fmt, code_len):
+    """One list entry per payload byte: {code} takes as many bytes as the codes have."""
+    result = []
+    for item in fmt:
+        result += [item] * (code_len if item == "code" else 1)
+    return result
+
+
 def validate_remote(config):
-    fmt = config[CONF_PAYLOAD][CONF_FORMAT]
-    addr = config[CONF_FRAMING][CONF_ADDRESS]
-    size = len(addr) + len(fmt) + XN297_OVERHEAD
+    code_len = len(command_codes(config)[0])
+    if any(len(code) != code_len for code in command_codes(config)):
+        raise cv.Invalid("All codes of a remote must have the same number of bytes")
+    fmt = expand_format(config[CONF_PAYLOAD][CONF_FORMAT], code_len)
+    framing = config[CONF_FRAMING]
+    if framing[CONF_TYPE] == "raw":
+        name, overhead = "Sync", len(framing[CONF_SYNC])
+        size = overhead + len(fmt)
+    else:
+        name, overhead = "Address", len(framing[CONF_ADDRESS])
+        size = overhead + len(fmt) + XN297_OVERHEAD
     if size > MAX_PACKET:
         raise cv.Invalid(
-            f"Address ({len(addr)} bytes) and payload ({len(fmt)} bytes) do not fit in one "
+            f"{name} ({overhead} bytes) and payload ({len(fmt)} bytes) do not fit in one "
             f"radio packet: {size} of {MAX_PACKET} bytes"
         )
     checksum = config[CONF_PAYLOAD].get(CONF_CHECKSUM)
@@ -328,14 +389,17 @@ async def to_code(config):
     cg.add(var.set_radio(radio))
 
     framing = config[CONF_FRAMING]
-    cg.add(var.set_framing(framing[CONF_TYPE]))
-    cg.add(var.set_address(framing[CONF_ADDRESS]))
+    cg.add(var.set_framing(FRAMINGS[framing[CONF_TYPE]]))
+    if framing[CONF_TYPE] == "raw":
+        cg.add(var.set_sync(framing[CONF_SYNC]))
+    else:
+        cg.add(var.set_address(framing[CONF_ADDRESS]))
+        cg.add(var.set_scrambled(framing[CONF_SCRAMBLED]))
     cg.add(var.set_data_rate(framing[CONF_DATA_RATE]))
     cg.add(var.set_channels(framing[CONF_CHANNELS]))
-    cg.add(var.set_scrambled(framing[CONF_SCRAMBLED]))
 
     payload = config[CONF_PAYLOAD]
-    fmt = payload[CONF_FORMAT]
+    fmt = expand_format(payload[CONF_FORMAT], len(command_codes(config)[0]))
     cg.add(var.set_payload_template([b if isinstance(b, int) else 0 for b in fmt]))
     cg.add(var.set_code_index(fmt.index("code")))
     if "seq" in fmt:
@@ -369,13 +433,10 @@ async def to_code(config):
         cg.add(
             var.add_hold_key(
                 key[CONF_ID],
-                start is not None,
-                start[CONF_CODE] if start else 0,
+                start[CONF_CODE] if start else [],
                 start[CONF_FRAMES] if start else 0,
-                loop is not None,
-                loop[CONF_CODE] if loop else 0,
-                end is not None,
-                end[CONF_CODE] if end else 0,
+                loop[CONF_CODE] if loop else [],
+                end[CONF_CODE] if end else [],
                 end[CONF_FRAMES] if end else 0,
             )
         )
