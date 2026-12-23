@@ -1,0 +1,370 @@
+// The page itself: runs the radio through the device's small API and leaves the thinking to Analysis.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const A = Analysis;
+  const POLL_MS = 150;
+
+  let channels = []; // [{ channel, gain, quiet, held, use }]
+  let format = null;
+  let rate = 1;
+  let sendChannels = [];
+  let recordings = [];
+  let model = null;
+  let stopped = false;
+
+  // ---------------------------------------------------------------- device API
+
+  async function call(path, form) {
+    const options = form ? { method: "POST", body: new URLSearchParams(form) } : {};
+    const response = await fetch(`/learn/api/${path}`, options);
+    if (!response.ok) throw new Error((await response.text()) || `The device answered ${response.status}`);
+    return response.json();
+  }
+
+  /** Receive for `ms`. onPackets gets each new batch and can return true to stop waiting. */
+  async function listen(channel, rateId, address, ms, onPackets) {
+    let { next } = await call("listen", { ms, channel, rate: rateId, address: A.hexList(address, "") });
+    for (const deadline = Date.now() + ms + 5000; Date.now() < deadline; ) {
+      await sleep(POLL_MS);
+      const reply = await call(`packets?since=${next}`);
+      next = reply.next;
+      if (onPackets(reply.packets.map(([time, data]) => ({ ms: time, data: A.parseHex(data) })))) return;
+      if (!reply.busy) return;
+    }
+    throw new Error("The radio is busy. Wait for other commands to finish, then try again.");
+  }
+
+  async function collect(channel, rateId, address, ms, progress) {
+    const all = [];
+    const start = Date.now();
+    await listen(channel, rateId, address, ms, (packets) => {
+      all.push(...packets);
+      if (progress) progress(Math.min(1, (Date.now() - start) / ms), all.length);
+      return stopped;
+    });
+    return all;
+  }
+
+  // ---------------------------------------------------------------- page helpers
+
+  const unlock = (step) => $(`step${step}`).classList.remove("locked");
+  const lockFrom = (step) => {
+    for (let i = step; i <= 4; i++) $(`step${i}`).classList.add("locked");
+  };
+
+  /** Run one step with every button disabled, and show what went wrong. */
+  async function run(bar, action) {
+    $("error").textContent = "";
+    stopped = false;
+    const buttons = [...document.querySelectorAll("button")].filter((b) => b.id !== "detectStop" && !b.disabled);
+    buttons.forEach((b) => (b.disabled = true));
+    if (bar) $(bar).hidden = false;
+    try {
+      await action();
+    } catch (e) {
+      $("error").textContent = e instanceof TypeError ? "Lost the connection to the device. Reload the page." : e.message;
+      $("error").scrollIntoView({ block: "center" });
+    }
+    if (bar) $(bar).hidden = true;
+    buttons.forEach((b) => (b.disabled = false));
+    $("finish").disabled = recordings.length === 0;
+  }
+
+  function say(id, text, kind = "") {
+    $(id).textContent = text;
+    $(id).className = `${id.endsWith("Do") && id !== "testDo" ? "do " : ""}${kind}`;
+  }
+
+  // ---------------------------------------------------------------- step 1: channel
+
+  async function scan(ms, from) {
+    await call("scan", { ms });
+    const start = Date.now();
+    while (Date.now() - start < ms + 5000) {
+      await sleep(250);
+      const reply = await call("scan");
+      $("scanBar").value = from + Math.min(0.5, (Date.now() - start) / ms / 2);
+      if (!reply.busy) return reply;
+    }
+    throw new Error("The radio is busy. Wait for other commands to finish, then try again.");
+  }
+
+  function showChannels() {
+    $("channels").replaceChildren(
+      ...channels.map((c) => {
+        const row = document.createElement("label");
+        row.className = "channel";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = c.use;
+        box.onchange = () => (c.use = box.checked);
+        const name = document.createElement("span");
+        name.textContent = `ch ${c.channel} (${2400 + c.channel} MHz)`;
+        const bar = document.createElement("div");
+        bar.className = "bar";
+        const fill = document.createElement("i");
+        fill.style.width = `${Math.round(Math.max(0, c.gain) * 100)}%`;
+        bar.append(fill);
+        row.append(box, name, bar);
+        return row;
+      }),
+    );
+    $("scanNext").hidden = false;
+  }
+
+  $("scan").onclick = () =>
+    run("scanBar", async () => {
+      lockFrom(2);
+      say("scanDo", "Do not touch the remote…");
+      const quiet = await scan(5000, 0);
+      for (let i = 3; i > 0; i--) {
+        say("scanDo", `Hold a key down in ${i}…`);
+        await sleep(1000);
+      }
+      say("scanDo", "Keep holding the key…");
+      const held = await scan(7000, 0.5);
+      const ranked = A.rankChannels(quiet, held);
+      channels = ranked.slice(0, 10).map((c, i) => ({ ...c, use: i < 4 && c.gain > 0.01 }));
+      showChannels();
+      if (channels[0].gain > 0.02) say("scanDo", "You can release the key. The best channels are ticked.", "good");
+      else say("scanDo", "No channel got clearly busier. Move the remote closer and try again, or add a channel you know.", "bad");
+    });
+
+  $("addChannelButton").onclick = () => {
+    const channel = Number($("addChannel").value);
+    if ($("addChannel").value === "" || !Number.isInteger(channel) || channel < 0 || channel > 125) return;
+    channels = channels.filter((c) => c.channel !== channel);
+    channels.unshift({ channel, gain: 0, use: true });
+    showChannels();
+  };
+
+  $("useChannels").onclick = () => {
+    if (!channels.some((c) => c.use)) return say("scanDo", "Tick at least one channel.", "bad");
+    lockFrom(2);
+    unlock(2);
+    $("step2").scrollIntoView();
+  };
+
+  // ---------------------------------------------------------------- step 2: rate and prefix
+
+  /** Both preambles; the 00 in front is noise the receiver often sees just before a packet. */
+  const PREAMBLES = [
+    [0x00, 0x55],
+    [0x00, 0xaa],
+  ];
+
+  async function detect() {
+    const used = channels.filter((c) => c.use).map((c) => c.channel);
+    const known = used.flatMap((channel) => A.RATES.map((r) => ({ channel, rate: r, address: A.XN297_SYNC, ms: 900 })));
+    const unknown = used.flatMap((channel) =>
+      A.RATES.flatMap((r) => PREAMBLES.map((address) => ({ channel, rate: r, address, ms: 4000 }))),
+    );
+    const steps = [...known, ...unknown];
+    const total = steps.reduce((sum, s) => sum + s.ms, 0);
+    let done = 0;
+    for (const s of steps) {
+      const isKnown = s.address === A.XN297_SYNC;
+      $("detectInfo").textContent = `Channel ${s.channel}, ${s.rate.label}, ${isKnown ? "XN297" : "unknown format"}`;
+      const packets = await collect(s.channel, s.rate.id, s.address, s.ms, (part) => {
+        $("detectBar").value = (done + part * s.ms) / total;
+      });
+      if (stopped) return null;
+      const found = isKnown ? A.detectXn297(packets) : A.detectSync(packets);
+      if (found) return { format: found, rate: s.rate.id, channel: s.channel };
+      done += s.ms;
+    }
+    return null;
+  }
+
+  /** Count packets on every candidate channel: the remote may repeat them on several. */
+  async function findSendChannels(first) {
+    const candidates = [...new Set([first, ...channels.map((c) => c.channel)])];
+    const counts = [];
+    for (const [i, channel] of candidates.entries()) {
+      $("detectBar").value = i / candidates.length;
+      $("detectInfo").textContent = `Counting packets on channel ${channel}`;
+      const packets = await collect(channel, rate, A.listenAddress(format), 700);
+      counts.push({ channel, count: A.decodeCaptures(format, packets).length });
+    }
+    counts.sort((a, b) => b.count - a.count);
+    const best = counts.filter((c) => c.count >= 2 && c.count >= counts[0].count * 0.2).slice(0, 3);
+    return best.length ? best.map((c) => c.channel) : [first];
+  }
+
+  function describeFormat() {
+    const speed = A.RATES.find((r) => r.id === rate).label;
+    const what =
+      format.type === "xn297"
+        ? `XN297 format, address ${A.hexList(format.address)}`
+        : `packets start with ${A.hexList(A.toBytes(format.start.slice(0, 64)))}`;
+    $("detectInfo").textContent = `${speed}, ${what}. Channels: ${sendChannels.join(", ")} (strongest first).`;
+  }
+
+  function formatReady() {
+    describeFormat();
+    recordings = [];
+    showKeys();
+    lockFrom(3);
+    unlock(3);
+  }
+
+  $("detect").onclick = () =>
+    run("detectBar", async () => {
+      lockFrom(3);
+      $("detectStop").hidden = false;
+      say("detectDo", "Hold a key down. Let go briefly and change to another key every few seconds.");
+      try {
+        const found = await detect();
+        if (!found) {
+          $("detectInfo").textContent = "";
+          if (stopped) return say("detectDo", "Stopped.");
+          return say(
+            "detectDo",
+            "Nothing recognised. Move the remote closer or try other channels. If it still fails, the signal is probably " +
+              "too long or has no normal preamble, and needs an nRF52840 (see the note at the top).",
+            "bad",
+          );
+        }
+        ({ format, rate } = found);
+        say("detectDo", "Found it. Keep pressing for a few more seconds…");
+        sendChannels = await findSendChannels(found.channel);
+        if (stopped) return say("detectDo", "Stopped.");
+        say("detectDo", "You can release the key.", "good");
+        formatReady();
+      } finally {
+        $("detectStop").hidden = true;
+      }
+    });
+
+  $("detectStop").onclick = () => (stopped = true);
+
+  $("manualRate").append(
+    ...A.RATES.map((r) => {
+      const option = document.createElement("option");
+      option.value = r.id;
+      option.textContent = r.label;
+      return option;
+    }),
+  );
+
+  $("manualUse").onclick = () => {
+    const text = $("manualSync").value.replace(/[\s:,-]/g, "");
+    if (!/^([0-9a-f]{2}){3,16}$/i.test(text)) return say("detectDo", "Enter 3 to 16 bytes in hex, for example B9 A1 99.", "bad");
+    const start = A.toBits(A.parseHex(text));
+    rate = Number($("manualRate").value);
+    format =
+      text.toUpperCase() === "710F55"
+        ? null
+        : { type: "raw", start, anchor: start.slice(0, 32), anchorAt: 0, count: 0 };
+    if (!format) return say("detectDo", "That is the XN297 sync word: use Start above, it decodes XN297 by itself.", "bad");
+    sendChannels = channels.filter((c) => c.use).map((c) => c.channel).slice(0, 3);
+    say("detectDo", "");
+    formatReady();
+  };
+
+  // ---------------------------------------------------------------- step 3: keys
+
+  function showKeys() {
+    $("keys").replaceChildren(
+      ...recordings.map((r) => {
+        const item = document.createElement("li");
+        const count = (list) => A.decodeCaptures(format, list).length;
+        item.append(`${r.name}: ${count(r.short)} packets from short presses, ${count(r.hold)} from the long press `);
+        const remove = document.createElement("button");
+        remove.textContent = "Delete";
+        remove.onclick = () => {
+          recordings = recordings.filter((other) => other !== r);
+          showKeys();
+          lockFrom(4);
+        };
+        item.append(remove);
+        return item;
+      }),
+    );
+    $("finish").disabled = recordings.length === 0;
+  }
+
+  $("record").onclick = () => {
+    const name = $("keyName").value.trim();
+    if (!name) return say("recordDo", "Enter a name for the key first.", "bad");
+    return run("recordBar", async () => {
+      lockFrom(4);
+      const address = A.listenAddress(format);
+      const show = (from) => (part) => ($("recordBar").value = from + part / 2);
+      say("recordDo", `Short-press “${name}” 3 times. Wait 2 seconds after each press.`);
+      const short = await collect(sendChannels[0], rate, address, 12000, show(0));
+      say("recordDo", `Now hold “${name}” for 4 seconds, then let go.`);
+      const hold = await collect(sendChannels[0], rate, address, 9000, show(0.5));
+      if (!A.decodeCaptures(format, [...short, ...hold]).length)
+        return say("recordDo", "Nothing received. Move the remote closer and record this key again.", "bad");
+      recordings = recordings.filter((r) => r.name !== name);
+      recordings.push({ name, short, hold });
+      showKeys();
+      $("keyName").value = "";
+      say("recordDo", `“${name}” recorded. Enter the next key, or finish.`, "good");
+    });
+  };
+
+  // ---------------------------------------------------------------- step 4: test and YAML
+
+  async function testSend(command, long) {
+    const frames = A.testFrames(model, command, long, 1500).map((f) => `${f.hex}*${f.count}`);
+    const settings = { rate: model.rate, interval: model.interval, channels: model.channels.join(",") };
+    // The device accepts about 1 KB per request.
+    const PART = 8;
+    for (let i = 0; i < frames.length; i += PART) {
+      const more = i + PART < frames.length;
+      await call("send", {
+        ...settings,
+        frames: frames.slice(i, i + PART).join(","),
+        first: i === 0 ? 1 : 0,
+        more: more ? 1 : 0,
+      });
+    }
+  }
+
+  const showYaml = () => ($("yaml").value = A.toYaml(model, $("remoteName").value));
+
+  $("finish").onclick = () => {
+    lockFrom(4);
+    model = A.build(format, rate, sendChannels, recordings);
+    if (model.error) return say("recordDo", model.error, "bad");
+    const notes = [];
+    if (model.layout.sequence) notes.push(`a counter that changes every ${model.interval} ms`);
+    if (model.layout.checksum) notes.push(`a ${model.layout.checksum.type} checksum`);
+    let info = `Recognised ${model.commands.length} key(s)`;
+    info += notes.length ? `, ${notes.join(" and ")}.` : ". No counter or checksum was recognised, so packets are replayed as recorded.";
+    if (model.missing.length) info += ` No usable packets for: ${model.missing.join(", ")}.`;
+    if (recordings.length < 2) info += " With only one key, the position of the key code is a guess.";
+    $("resultInfo").textContent = info;
+    const button = (label, command, long) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = () =>
+        run(null, async () => {
+          say("testDo", `Sending “${label}”…`);
+          await testSend(command, long);
+          say("testDo", `“${label}” sent.`);
+        });
+      return b;
+    };
+    $("tests").replaceChildren(
+      ...model.commands.flatMap((c) => [
+        ...(c.short ? [button(c.name, c, false)] : []),
+        ...(c.hold ? [button(`${c.name} (hold)`, c, true)] : []),
+      ]),
+    );
+    showYaml();
+    unlock(4);
+    $("step4").scrollIntoView();
+  };
+
+  $("remoteName").oninput = showYaml;
+
+  $("copy").onclick = () => {
+    // The page is served over plain HTTP, where navigator.clipboard is not available.
+    $("yaml").select();
+    $("copied").textContent = document.execCommand("copy") ? "Copied" : "Select the text and copy it yourself";
+  };
+})();

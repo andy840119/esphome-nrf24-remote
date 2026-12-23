@@ -5,14 +5,15 @@ Each item says what was decided and why, so later changes do not undo it by acci
 
 ## Scope
 
-- **Transmit only.** The component clones remotes; it does not learn them. Codes are captured
-  with the nRF52840 sniffer in [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer).
-- **Why no receive on nRF24:** the UEV250 remote sends a long unmodulated carrier instead of a
+- **Sending is the main job; receiving is only for capturing.** `rf_remote_learner` captures simple
+  remotes with the nRF24 (see [`capture-wizard.md`](capture-wizard.md)). The rest is captured with the
+  nRF52840 sniffer in [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer).
+- **Why the nRF24 cannot capture every remote:** the UEV250 remote sends a long unmodulated carrier instead of a
   `0101` preamble before the XN297 sync word, so a 1 Mbps receiver never locks. The sniffer works
   around it by receiving at 2 Mbps with sync `55 55 55`, capturing 160 bytes and decimating 2:1.
   The nRF24 receives at most 32 bytes per packet, so this trick does not fit. Ordinary XN297
   transmitters with a normal preamble can be received by an nRF24 (DIY-Multiprotocol XN297Dump
-  does this), so receive may be added later for other remotes, but it is not planned.
+  does this), and so can other formats with a normal preamble.
 - **Out of scope:** 433 MHz OOK fixed-code remotes (EV1527, PT2262; ESPHome's built-in
   `remote_transmitter` already handles them), BLE remotes (use the ESP32's own Bluetooth), Zigbee
   remotes (802.15.4, not possible with nRF24), and remotes with encryption or rolling codes.

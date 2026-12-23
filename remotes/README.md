@@ -30,7 +30,8 @@ If the product has no model number, use `<brand>-<short name>` instead, for exam
 
 ## Adding a remote
 
-1. **Capture the remote.** For XN297 remotes, use
+1. **Capture the remote.** Simple remotes: use the
+   [capture page](../README.md#capture-your-remote) and skip to step 2. Other XN297 remotes: use
    [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer): run `learn`, press
    every button with both a short and a long press, then `export`. Write down:
    - address, payload length and the fixed payload bytes

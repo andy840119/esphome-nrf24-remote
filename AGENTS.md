@@ -21,6 +21,9 @@ First implementation in `components/rf_remote` (core, XN297 framing, TX queue, b
 and `components/rf_remote_nrf24` (radio driver). It compiles with ESPHome 2026.12 on ESP32-C3
 (ESP-IDF). Not yet verified on hardware.
 
+`components/rf_remote_learner` is the capture page. Its analysis runs in the browser; after changing
+`analysis.js`, run `node tests/learner/test_analysis.js`. Receiving is not yet verified on hardware.
+
 ## Related repositories
 
 - [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer): nRF52840 sniffer

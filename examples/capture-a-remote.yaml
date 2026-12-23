@@ -1,0 +1,34 @@
+# Example: capture a remote. Install this, then open http://<device address>/learn.
+# When you have the YAML of your remote, replace the rf_remote_learner block with it.
+# Not yet tested with a real remote.
+
+esphome:
+  name: remote-capture
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://andy840119/esphome-nrf24-remote
+
+spi:                              # ESPHome built-in: SPI bus for the radio module
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+rf_remote_nrf24:                  # This component: the radio module
+  cs_pin: GPIO5
+  ce_pin: GPIO4
+
+rf_remote_learner:                # This component: the capture page at /learn. It has no options.
