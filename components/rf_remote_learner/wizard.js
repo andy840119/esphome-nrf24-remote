@@ -4,8 +4,11 @@
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const A = Analysis;
   const POLL_MS = 150;
+  const LAST_CHANNEL = 83; // the 2.4 GHz band ends at 2483.5 MHz
+  const SEARCH_MS = 300; // per channel; the UEV250 sends on one about every 90 ms
 
   let channels = []; // [{ channel, gain, quiet, held, use }]
+  let ranking = []; // every channel, the one that got busiest while a key was held first
   let format = null;
   let rate = 1;
   let sendChannels = [];
@@ -111,7 +114,6 @@
         return row;
       }),
     );
-    $("scanNext").hidden = false;
   }
 
   $("scan").onclick = () =>
@@ -126,6 +128,7 @@
       say("scanDo", "Keep holding the key…");
       const held = await scan(7000, 0.5);
       const ranked = A.rankChannels(quiet, held);
+      ranking = ranked.map((c) => c.channel);
       channels = ranked.slice(0, 10).map((c, i) => ({ ...c, use: i < 4 && c.gain > 0.01 }));
       showChannels();
       if (channels[0].gain > 0.02) say("scanDo", "You can release the key. The best channels are ticked.", "good");
@@ -155,36 +158,8 @@
     [0x00, 0xaa],
   ];
 
-  async function detect() {
-    const used = channels.filter((c) => c.use).map((c) => c.channel);
-    const rateOf = (id) => A.RATES.find((r) => r.id === id);
-    const known = used.flatMap((channel) =>
-      A.RATES.map((r) => ({ channel, rate: r, address: A.XN297_SYNC, ms: 900, label: "XN297", find: A.detectXn297 })),
-    );
-    // Received at 2 Mbps, but the remote sends at 1 Mbps.
-    const sections = used.map((channel) => ({
-      channel,
-      rate: rateOf(2),
-      address: A.sectionAddress([]),
-      ms: 2500,
-      label: "XN297 after a long carrier (experimental)",
-      sendRate: 1,
-      find: async (packets) => {
-        for (const candidate of A.sectionCandidates(packets)) {
-          $("detectInfo").textContent = `Channel ${channel}: found the start of a packet, receiving the rest`;
-          const settings = A.listenSettings(candidate, 1);
-          const found = A.detectXn297(await collect(channel, settings.rate, settings.address, 2500), candidate);
-          if (found || stopped) return found;
-        }
-        return null;
-      },
-    }));
-    const unknown = used.flatMap((channel) =>
-      A.RATES.flatMap((r) =>
-        PREAMBLES.map((address) => ({ channel, rate: r, address, ms: 4000, label: "unknown format", find: A.detectSync })),
-      ),
-    );
-    const steps = [...known, ...sections, ...unknown];
+  /** Try one step after the other until one recognises the remote. */
+  async function runSteps(steps) {
     const total = steps.reduce((sum, s) => sum + s.ms, 0);
     let done = 0;
     for (const s of steps) {
@@ -199,6 +174,86 @@
       done += s.ms;
     }
     return null;
+  }
+
+  const rateOf = (id) => A.RATES.find((r) => r.id === id);
+
+  /** Steps that recognise XN297 on one channel. `incomplete` collects channels where only the start arrived. */
+  function xn297Steps(channel, incomplete) {
+    const known = A.RATES.map((r) => ({
+      channel,
+      rate: r,
+      address: A.XN297_SYNC,
+      ms: 900,
+      label: "XN297",
+      find: (packets) => A.detectXn297(packets),
+    }));
+    // Received at 2 Mbps, but the remote sends at 1 Mbps.
+    const sections = {
+      channel,
+      rate: rateOf(2),
+      address: A.sectionAddress([]),
+      ms: 2500,
+      label: "XN297 after a long carrier (experimental)",
+      sendRate: 1,
+      find: async (packets) => {
+        for (const candidate of A.sectionCandidates(packets)) {
+          $("detectInfo").textContent = `Channel ${channel}: found the start of a packet, receiving the rest`;
+          const settings = A.listenSettings(candidate, 1);
+          const found = A.detectXn297(await collect(channel, settings.rate, settings.address, 2500), candidate);
+          if (found || stopped) return found;
+        }
+        if (A.countSections(packets) > 0) incomplete.add(channel);
+        return null;
+      },
+    };
+    return [...known, sections];
+  }
+
+  /**
+   * Listen for XN297 on every channel remotes use. The scan in step 1 only measures signal strength,
+   * so Wi-Fi can hide the remote; this looks for real packets.
+   */
+  async function searchXn297(skip, incomplete) {
+    const order = [...new Set([...ranking, ...Array.from({ length: LAST_CHANNEL + 1 }, (_, i) => i)])].filter(
+      (channel) => channel <= LAST_CHANNEL && !skip.includes(channel),
+    );
+    for (const [i, channel] of order.entries()) {
+      $("detectBar").value = i / order.length;
+      $("detectInfo").textContent = `Searching all channels for XN297: channel ${channel} (${i + 1} of ${order.length})`;
+      const section = A.countSections(await collect(channel, 2, A.sectionAddress([]), SEARCH_MS));
+      if (stopped) return null;
+      const plain = section ? null : await collect(channel, 1, A.XN297_SYNC, SEARCH_MS);
+      if (stopped) return null;
+      if (section || A.detectXn297(plain, {}, 1)) {
+        const found = await runSteps(xn297Steps(channel, incomplete));
+        if (found || stopped) return found;
+      }
+    }
+    return null;
+  }
+
+  async function detect(incomplete) {
+    const used = channels.filter((c) => c.use).map((c) => c.channel);
+    const ticked = await runSteps(used.flatMap((channel) => xn297Steps(channel, incomplete)));
+    if (ticked || stopped) return ticked;
+    const searched = await searchXn297(used, incomplete);
+    // An XN297 remote that arrives incomplete would only give wrong results as an unknown format.
+    if (searched || stopped || incomplete.size) return searched;
+    return runSteps(
+      used.flatMap((channel) =>
+        A.RATES.flatMap((r) =>
+          PREAMBLES.map((address) => ({
+            channel,
+            rate: r,
+            address,
+            ms: 4000,
+            label: "unknown format",
+            find: A.detectSync,
+          })),
+        ),
+      ),
+    );
   }
 
   /** Count packets on every candidate channel: the remote may repeat them on several. */
@@ -240,10 +295,18 @@
       $("detectStop").hidden = false;
       say("detectDo", "Hold a key down. Let go briefly and change to another key every few seconds.");
       try {
-        const found = await detect();
+        const incomplete = new Set();
+        const found = await detect(incomplete);
         if (!found) {
           $("detectInfo").textContent = "";
           if (stopped) return say("detectDo", "Stopped.");
+          if (incomplete.size)
+            return say(
+              "detectDo",
+              `An XN297 remote sends on channel ${[...incomplete].join(", ")}, but only the start of its packets arrived. ` +
+                "Hold the remote closer and try again with only that channel ticked. If it still fails, it needs an nRF52840.",
+              "bad",
+            );
           return say(
             "detectDo",
             "Nothing recognised. Move the remote closer or try other channels. If it still fails, the packets are probably " +

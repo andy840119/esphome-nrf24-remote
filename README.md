@@ -350,7 +350,7 @@ rf_remote_learner:                  # This component: turns the capture page on.
 The page only exists while the block is in your configuration. It guides you through four steps
 and ends with the YAML for your remote:
 
-1. Find the channel, by comparing the air with and without a key held down.
+1. Find the channel, by comparing the air with and without a key held down. Skip this if you know it.
 2. Find the data rate and the bytes every packet starts with.
 3. Record a short and a long press of every key.
 4. Send each key as a test, then copy the YAML. There are two kinds:

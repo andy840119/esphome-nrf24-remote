@@ -90,6 +90,16 @@ const Analysis = (() => {
     format.doubled ? joinSection(format.prefix, data).map(xn297Decode).find(Boolean) || null : xn297Decode(data);
 
   /**
+   * How many of the captures, received with sectionAddress([]), really are the start of an XN297
+   * packet: every bit has to be there twice. Noise and a bare carrier do not pass.
+   */
+  function countSections(captures) {
+    const PAIRS = 48;
+    const twice = (bits) => Array.from({ length: PAIRS }, (_, i) => bits[2 * i] === bits[2 * i + 1]).filter(Boolean).length;
+    return captures.filter((c) => twice(toBits(c.data)) >= PAIRS - 4).length;
+  }
+
+  /**
    * `captures` were received with sectionAddress([]). Returns the formats to try for the rest of
    * the packet, shortest known start first: a longer start reaches further into a long packet.
    */
@@ -114,7 +124,7 @@ const Analysis = (() => {
    * `captures` are packets received with the XN297 sync word as address, or with the address of
    * a candidate from sectionCandidates().
    */
-  function detectXn297(captures, candidate = {}) {
+  function detectXn297(captures, candidate = {}, atLeast = 3) {
     const seen = new Map();
     for (const c of captures) {
       const p = decodeAir(candidate, c.data);
@@ -125,7 +135,7 @@ const Analysis = (() => {
       seen.set(key, entry);
     }
     const best = [...seen.values()].sort((a, b) => b.count - a.count)[0];
-    if (!best || best.count < 3) return null;
+    if (!best || best.count < atLeast) return null;
     return { ...candidate, type: "xn297", address: best.address, scrambled: best.scrambled, count: best.count };
   }
 
@@ -133,9 +143,14 @@ const Analysis = (() => {
 
   const WORD = 32;
 
-  /** Constant and short repeating patterns say nothing: noise and preambles are full of them. */
+  /**
+   * Constant and short repeating patterns say nothing: noise and preambles are full of them. A bare
+   * carrier is received as 0101 that skips a bit now and then, so nearly repeating counts as well.
+   */
   function isPlain(word) {
     for (let period = 1; period <= 4; period++) if (word.slice(period) === word.slice(0, -period)) return true;
+    const changes = [...word].filter((bit, i) => i > 0 && bit !== word[i - 1]).length;
+    if (changes < 5 || changes > WORD - 6) return true;
     const ones = word.split("1").length - 1;
     return ones < 6 || ones > WORD - 6;
   }
@@ -709,6 +724,7 @@ const Analysis = (() => {
     listenSettings,
     sectionAddress,
     sectionCandidates,
+    countSections,
     decodeCaptures,
     build,
     buildPacket,

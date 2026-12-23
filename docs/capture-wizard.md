@@ -3,8 +3,9 @@
 `rf_remote_learner:` adds a page at `/learn` that captures a remote with the nRF24 and suggests its
 YAML. It is off unless the block is in the configuration.
 
-**Status:** the analysis is tested with simulated remotes only. Receiving with a real nRF24 and a real
-remote is not verified yet.
+**Status:** the analysis is tested with simulated remotes only. The first try with a real nRF24 and a
+UEV250 gave a wrong result: the scan ticked the wrong channels (54, 57, 58 instead of 8), and a pattern of
+`0101` without data was taken for a packet. Both are handled now, but not yet confirmed on hardware.
 
 ## Which remotes it can capture
 
@@ -20,11 +21,15 @@ remote is not verified yet.
 
 1. **Channel.** The nRF24 only reports "stronger than about -64 dBm" (one bit), so the page counts how
    often each of the 126 channels is busy, first idle and then with a key held, and ranks the difference.
-   Wi-Fi is mostly in both and cancels out. This is why the remote has to be close.
+   Wi-Fi is mostly in both and cancels out, but not always, so the ranking is only a first guess. The
+   remote has to be close. If the channel is known, the scan can be skipped.
 2. **Data rate and prefix.** On each ticked channel and rate it first listens for the XN297 sync word and
-   checks the CRC. If that finds nothing, it uses the known nRF24 trick of a 2-byte address (`00 55` or
+   checks the CRC. If that finds nothing, it listens for XN297 on every channel from 0 to 83, whatever
+   the scan said. If only the start of XN297 packets arrives, it stops and says so instead of guessing.
+   If there is no XN297 at all, it uses the known nRF24 trick of a 2-byte address (`00 55` or
    `00 AA`) that matches the preamble of any packet. Most of what arrives is noise, but only a real
-   remote repeats the same 32 bits; the common part around them is the prefix.
+   remote repeats the same 32 bits; the common part around them is the prefix. Patterns close to `0101`
+   are skipped, because a carrier without data looks like that.
 3. **Keys.** Three short presses and one long press per key. Raw packets that were seen only once count
    as damaged. The packet length is where repeats stop agreeing.
 4. **YAML.** Bytes that never change stay as they are. A byte that counts up during the long press is

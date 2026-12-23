@@ -201,6 +201,7 @@ const tests = {
           return packets.map((p) => ({ ms: p.ms, data: receive(remote.air(p.bytes), bits) })).filter((c) => c.data);
         };
         const name = `size ${size}, scrambled ${scrambled}`;
+        assert.strictEqual(A.countSections(hear([])), hear([]).length, name);
         const candidates = A.sectionCandidates(hear([]));
         const format = candidates.map((c) => A.detectXn297(hear(c.prefix), c)).find(Boolean);
         assert(format, `not found: ${name}`);
@@ -214,11 +215,28 @@ const tests = {
     assert.deepStrictEqual(A.sectionCandidates(Array.from({ length: 50 }, () => ({ data: A.toBytes(noise(256)) }))), []);
   },
 
+  "A bare carrier, received as 0101 that skips a bit, is not a packet"() {
+    // Reported from a real nRF24: "sync AA D5 55", then 55 up to the end.
+    const carrier = (slips) => {
+      let bits = "";
+      for (let i = 0, bit = 0; i < 256; i++) {
+        bits += bit;
+        if (!slips.includes(i)) bit ^= 1;
+      }
+      return { ms: 0, data: A.toBytes(bits) };
+    };
+    const captures = Array.from({ length: 100 }, (_, n) => carrier([8, 90 + (n % 3), 200].slice(0, 1 + (n % 3))));
+    assert.strictEqual(A.detectSync(captures), null);
+    assert.strictEqual(A.countSections(captures), 0);
+    assert.strictEqual(A.detectXn297(captures), null);
+  },
+
   "Noise only: nothing is reported"() {
     for (let n = 0; n < 5; n++) {
       const captures = Array.from({ length: 150 }, (_, i) => ({ ms: i, data: A.toBytes(noise(256)) }));
       assert.strictEqual(A.detectSync(captures), null);
       assert.strictEqual(A.detectXn297(captures), null);
+      assert.strictEqual(A.countSections(captures), 0);
     }
   },
 

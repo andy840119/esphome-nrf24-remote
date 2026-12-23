@@ -50,12 +50,13 @@ about 30 cm of the radio module.</p>
 
 <section id="step1">
   <h2>1. Find the channel</h2>
-  <p>First the radio listens while you do nothing, then while you hold a key. Channels that get busier are candidates.</p>
+  <p>First the radio listens while you do nothing, then while you hold a key. Channels that get busier are candidates.
+  Wi-Fi can confuse this. If you know the channel, skip the scan and add it below (2408 MHz is channel 8).</p>
   <div class="row"><button id="scan" class="main">Start</button></div>
   <p id="scanDo" class="do" aria-live="polite"></p>
   <progress id="scanBar" max="1" value="0" hidden></progress>
   <div id="channels"></div>
-  <div id="scanNext" class="row" hidden>
+  <div class="row">
     <label>Add a channel <input id="addChannel" type="number" min="0" max="125" style="width:6rem"></label>
     <button id="addChannelButton">Add</button>
     <button id="useChannels" class="main">Use the ticked channels</button>
@@ -64,8 +65,8 @@ about 30 cm of the radio module.</p>
 
 <section id="step2" class="locked">
   <h2>2. Find the data rate and prefix</h2>
-  <p>Tries 1 Mbps, 2 Mbps and 250 kbps: the known XN297 format first, then any packet that keeps starting with the
-  same bytes. This can take a few minutes on several channels.</p>
+  <p>Tries 1 Mbps, 2 Mbps and 250 kbps: the known XN297 format first, on the ticked channels and
+  then on all others, and last any packet that keeps starting with the same bytes. This can take several minutes.</p>
   <div class="row"><button id="detect" class="main">Start</button><button id="detectStop" hidden>Stop</button></div>
   <p id="detectDo" class="do" aria-live="polite"></p>
   <progress id="detectBar" max="1" value="0" hidden></progress>
