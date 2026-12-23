@@ -11,6 +11,7 @@
   let sendChannels = [];
   let recordings = [];
   let model = null;
+  let radio = { chip: "", id: "", ready: true };
   let stopped = false;
 
   // ---------------------------------------------------------------- device API
@@ -156,22 +157,45 @@
 
   async function detect() {
     const used = channels.filter((c) => c.use).map((c) => c.channel);
-    const known = used.flatMap((channel) => A.RATES.map((r) => ({ channel, rate: r, address: A.XN297_SYNC, ms: 900 })));
-    const unknown = used.flatMap((channel) =>
-      A.RATES.flatMap((r) => PREAMBLES.map((address) => ({ channel, rate: r, address, ms: 4000 }))),
+    const rateOf = (id) => A.RATES.find((r) => r.id === id);
+    const known = used.flatMap((channel) =>
+      A.RATES.map((r) => ({ channel, rate: r, address: A.XN297_SYNC, ms: 900, label: "XN297", find: A.detectXn297 })),
     );
-    const steps = [...known, ...unknown];
+    // Received at 2 Mbps, but the remote sends at 1 Mbps.
+    const sections = used.map((channel) => ({
+      channel,
+      rate: rateOf(2),
+      address: A.sectionAddress([]),
+      ms: 2500,
+      label: "XN297 after a long carrier (experimental)",
+      sendRate: 1,
+      find: async (packets) => {
+        for (const candidate of A.sectionCandidates(packets)) {
+          $("detectInfo").textContent = `Channel ${channel}: found the start of a packet, receiving the rest`;
+          const settings = A.listenSettings(candidate, 1);
+          const found = A.detectXn297(await collect(channel, settings.rate, settings.address, 2500), candidate);
+          if (found || stopped) return found;
+        }
+        return null;
+      },
+    }));
+    const unknown = used.flatMap((channel) =>
+      A.RATES.flatMap((r) =>
+        PREAMBLES.map((address) => ({ channel, rate: r, address, ms: 4000, label: "unknown format", find: A.detectSync })),
+      ),
+    );
+    const steps = [...known, ...sections, ...unknown];
     const total = steps.reduce((sum, s) => sum + s.ms, 0);
     let done = 0;
     for (const s of steps) {
-      const isKnown = s.address === A.XN297_SYNC;
-      $("detectInfo").textContent = `Channel ${s.channel}, ${s.rate.label}, ${isKnown ? "XN297" : "unknown format"}`;
+      $("detectInfo").textContent = `Channel ${s.channel}, ${s.rate.label}, ${s.label}`;
       const packets = await collect(s.channel, s.rate.id, s.address, s.ms, (part) => {
         $("detectBar").value = (done + part * s.ms) / total;
       });
       if (stopped) return null;
-      const found = isKnown ? A.detectXn297(packets) : A.detectSync(packets);
-      if (found) return { format: found, rate: s.rate.id, channel: s.channel };
+      const found = await s.find(packets);
+      if (stopped) return null;
+      if (found) return { format: found, rate: s.sendRate ?? s.rate.id, channel: s.channel };
       done += s.ms;
     }
     return null;
@@ -181,10 +205,11 @@
   async function findSendChannels(first) {
     const candidates = [...new Set([first, ...channels.map((c) => c.channel)])];
     const counts = [];
+    const settings = A.listenSettings(format, rate);
     for (const [i, channel] of candidates.entries()) {
       $("detectBar").value = i / candidates.length;
       $("detectInfo").textContent = `Counting packets on channel ${channel}`;
-      const packets = await collect(channel, rate, A.listenAddress(format), 700);
+      const packets = await collect(channel, settings.rate, settings.address, 700);
       counts.push({ channel, count: A.decodeCaptures(format, packets).length });
     }
     counts.sort((a, b) => b.count - a.count);
@@ -196,7 +221,7 @@
     const speed = A.RATES.find((r) => r.id === rate).label;
     const what =
       format.type === "xn297"
-        ? `XN297 format, address ${A.hexList(format.address)}`
+        ? `XN297 format${format.doubled ? " after a long carrier" : ""}, address ${A.hexList(format.address)}`
         : `packets start with ${A.hexList(A.toBytes(format.start.slice(0, 64)))}`;
     $("detectInfo").textContent = `${speed}, ${what}. Channels: ${sendChannels.join(", ")} (strongest first).`;
   }
@@ -221,8 +246,8 @@
           if (stopped) return say("detectDo", "Stopped.");
           return say(
             "detectDo",
-            "Nothing recognised. Move the remote closer or try other channels. If it still fails, the signal is probably " +
-              "too long or has no normal preamble, and needs an nRF52840 (see the note at the top).",
+            "Nothing recognised. Move the remote closer or try other channels. If it still fails, the packets are probably " +
+              "too long or have no normal preamble, and need an nRF52840 (see the note at the top).",
             "bad",
           );
         }
@@ -290,12 +315,13 @@
     if (!name) return say("recordDo", "Enter a name for the key first.", "bad");
     return run("recordBar", async () => {
       lockFrom(4);
-      const address = A.listenAddress(format);
+      const settings = A.listenSettings(format, rate);
+      const listenFor = (ms, from) => collect(sendChannels[0], settings.rate, settings.address, ms, show(from));
       const show = (from) => (part) => ($("recordBar").value = from + part / 2);
       say("recordDo", `Short-press “${name}” 3 times. Wait 2 seconds after each press.`);
-      const short = await collect(sendChannels[0], rate, address, 12000, show(0));
+      const short = await listenFor(12000, 0);
       say("recordDo", `Now hold “${name}” for 4 seconds, then let go.`);
-      const hold = await collect(sendChannels[0], rate, address, 9000, show(0.5));
+      const hold = await listenFor(9000, 0.5);
       if (!A.decodeCaptures(format, [...short, ...hold]).length)
         return say("recordDo", "Nothing received. Move the remote closer and record this key again.", "bad");
       recordings = recordings.filter((r) => r.name !== name);
@@ -324,7 +350,7 @@
     }
   }
 
-  const showYaml = () => ($("yaml").value = A.toYaml(model, $("remoteName").value));
+  const showYaml = () => ($("yaml").value = A.toYaml(model, $("remoteName").value, radio.id));
 
   $("finish").onclick = () => {
     lockFrom(4);
@@ -361,6 +387,12 @@
   };
 
   $("remoteName").oninput = showYaml;
+
+  run(null, async () => {
+    radio = await call("info");
+    $("radio").textContent = `Radio: ${radio.chip}${radio.id ? ` (${radio.id})` : ""}`;
+    if (!radio.ready) throw new Error("The radio module was not found. Check its wiring and power.");
+  });
 
   $("copy").onclick = () => {
     // The page is served over plain HTTP, where navigator.clipboard is not available.

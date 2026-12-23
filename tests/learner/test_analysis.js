@@ -24,13 +24,13 @@ const onAir = (preamble, bytes) => noise(40) + A.toBits([preamble, ...bytes]) + 
 
 /** A remote is a function (key, long) -> [{ ms, bytes }]: the packets heard on one channel. */
 function record(remote, format, keys, damage = 0) {
-  const address = A.toBits(A.listenAddress(format));
+  const address = A.toBits(A.listenSettings(format, 1).address);
   const listen = (packets, offset) =>
     packets
       .map((p) => {
         const bytes = [...p.bytes];
         if (random() < damage) for (let i = 14; i < bytes.length; i++) bytes[i] = Math.floor(random() * 256);
-        return { ms: p.ms + offset, data: receive(onAir(remote.preamble, bytes), address) };
+        return { ms: p.ms + offset, data: receive((remote.air || ((b) => onAir(remote.preamble, b)))(bytes), address) };
       })
       .filter((c) => c.data);
   return keys.map((key) => ({
@@ -163,6 +163,44 @@ const tests = {
     const sent = A.toBits(A.buildPacket(model, model.commands[1].short.code, 0));
     assert(sent.includes(A.toBits([0x3c, 0x95, 0xe7, 0x21, 0x5a, 0x22, 0xdd]).slice(2)), "sent packet differs");
     save("simple", model);
+  },
+
+  "XN297 after a long carrier, received in sections at 2 Mbps (UEV250)"() {
+    const address = [0xcc, 0xcc, 0xcc, 0xcc, 0xcc];
+    // 10 bytes is the real UEV250; 20 is the longest payload the component can send.
+    for (const size of [6, 10, 14, 15, 20])
+      for (const scrambled of [true, false]) {
+        let seq = 0;
+        const codes = { On: 0x00, Up: 0x06 };
+        const remote = {
+          // Each packet bit twice, after a carrier that a 2 Mbps receiver sees as 0101...
+          air: (bytes) => noise(40) + "01".repeat(300 + Math.floor(random() * 4)) + A.toBits(bytes).replace(/./g, "$&$&") + noise(600),
+          press(key, long) {
+            return Array.from({ length: long ? 40 : 3 }, (_, f) => {
+              const code = codes[key] | (long ? (f < 10 ? 0x40 : 0xc0) : 0);
+              const p = [...Array.from({ length: size - 3 }, (_, i) => (0x42 + i * 37) & 0xff), code, seq++ & 0xff];
+              const payload = [...p, p.reduce((a, b) => a + b) & 0xff];
+              return { ms: f * 90, bytes: [...A.XN297_SYNC, ...A.xn297Encode(address, payload, scrambled)] };
+            });
+          },
+        };
+        const hear = (known) => {
+          const bits = A.toBits(A.sectionAddress(known));
+          const packets = [...remote.press("Up", true), ...remote.press("On", true)];
+          return packets.map((p) => ({ ms: p.ms, data: receive(remote.air(p.bytes), bits) })).filter((c) => c.data);
+        };
+        const name = `size ${size}, scrambled ${scrambled}`;
+        const candidates = A.sectionCandidates(hear([]));
+        const format = candidates.map((c) => A.detectXn297(hear(c.prefix), c)).find(Boolean);
+        assert(format, `not found: ${name}`);
+        assert.deepStrictEqual([format.address, format.scrambled], [address, scrambled], name);
+        const model = A.build(format, 1, [8], record(remote, format, Object.keys(codes)));
+        assert(!model.error, `${name}: ${model.error}`);
+        assert.strictEqual(model.layout.size, size, name);
+        assert.deepStrictEqual(model.commands[1].hold.loop, { code: [0xc6] }, name);
+        assert(A.toYaml(model, "x", "radio_a").includes("radio: radio_a"));
+      }
+    assert.deepStrictEqual(A.sectionCandidates(Array.from({ length: 50 }, () => ({ data: A.toBytes(noise(256)) }))), []);
   },
 
   "Noise only: nothing is reported"() {

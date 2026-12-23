@@ -47,6 +47,9 @@ class RfRadio : public Component {
   /// Queue a job. If the radio is not usable or the queue is full, the job is finished at once.
   void enqueue(std::unique_ptr<RadioJob> job);
 
+  /// Name of the radio chip, as shown to the user.
+  virtual const char *chip_name() const = 0;
+
   /// Prepare for a job: set the data rate. Called before the first transmit() of a job.
   virtual bool begin_tx(DataRate rate) = 0;
   /// Send one packet on `channel` (2400 + channel MHz). The radio sends its own preamble and a

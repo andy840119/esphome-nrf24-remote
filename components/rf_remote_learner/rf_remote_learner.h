@@ -40,6 +40,8 @@ class RfRemoteLearner : public Component, public AsyncWebHandler {
   float get_setup_priority() const override;
 
   void set_radio(rf_remote::RfRadio *radio) { this->radio_ = radio; }
+  /// The id of the radio in the configuration, if it has one.
+  void set_radio_id(const char *id) { this->radio_id_ = id; }
   void set_page(const uint8_t *page, size_t size) {
     this->page_ = page;
     this->page_size_ = size;
@@ -62,6 +64,7 @@ class RfRemoteLearner : public Component, public AsyncWebHandler {
   static constexpr size_t MAX_TEST_FRAMES = 128;
   static constexpr uint32_t MAX_JOB_MS = 60000;
 
+  void handle_info_(AsyncWebServerRequest *request);
   void handle_poll_(AsyncWebServerRequest *request);
   void handle_scan_result_(AsyncWebServerRequest *request);
   void handle_scan_(AsyncWebServerRequest *request);
@@ -74,6 +77,7 @@ class RfRemoteLearner : public Component, public AsyncWebHandler {
 
   web_server_base::WebServerBase *base_;
   rf_remote::RfRadio *radio_{nullptr};
+  const char *radio_id_{""};
   const uint8_t *page_{nullptr};
   size_t page_size_{0};
 

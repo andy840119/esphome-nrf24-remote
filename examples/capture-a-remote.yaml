@@ -31,4 +31,5 @@ rf_remote_nrf24:                  # This component: the radio module
   cs_pin: GPIO5
   ce_pin: GPIO4
 
-rf_remote_learner:                # This component: the capture page at /learn. It has no options.
+rf_remote_learner:                # This component: the capture page at /learn.
+  # radio: my_radio               # id of the radio to use; only needed if there are several

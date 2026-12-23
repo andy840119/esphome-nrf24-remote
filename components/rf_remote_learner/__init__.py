@@ -56,6 +56,9 @@ async def to_code(config):
     await cg.register_component(var, config)
     radio = await cg.get_variable(config[CONF_RADIO])
     cg.add(var.set_radio(radio))
+    # Only an id the user wrote is worth showing, and only that one can be used in YAML.
+    if config[CONF_RADIO].is_manual:
+        cg.add(var.set_radio_id(str(config[CONF_RADIO])))
 
     data = gzip.compress(build_page().encode("utf-8"), mtime=0)
     page = cg.progmem_array(config[CONF_PAGE_ID], [HexInt(b) for b in data])

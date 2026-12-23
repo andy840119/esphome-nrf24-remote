@@ -22,6 +22,7 @@ class RfRemoteNrf24 : public rf_remote::RfRadio,
   /// 0 = -18 dBm (min) ... 3 = 0 dBm (max) on a genuine nRF24L01+.
   void set_pa_level(uint8_t level) { this->pa_level_ = level & 0x03; }
 
+  const char *chip_name() const override { return "nRF24L01+"; }
   bool begin_tx(rf_remote::DataRate rate) override;
   bool transmit(uint8_t channel, const uint8_t *data, uint8_t len) override;
   void end_tx() override;

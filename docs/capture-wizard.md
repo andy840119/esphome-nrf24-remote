@@ -12,7 +12,7 @@ remote is not verified yet.
 |---|---|---|
 | Packets up to 32 bytes, normal `0101` preamble, 1 or 2 Mbps | Yes | Yes |
 | Same, at 250 kbps | Yes, with an nRF24L01**+** | No (the nRF52840 has no 250 kbps mode) |
-| Long carrier instead of a preamble (UEV250) | Not supported | Yes |
+| XN297 at 1 Mbps after a long carrier (UEV250) | Experimental, see below | Yes |
 | Packets longer than 32 bytes | No (nRF24 limit) | Yes |
 | Rolling codes, encryption, Bluetooth, Zigbee | No | No |
 
@@ -31,6 +31,22 @@ remote is not verified yet.
    `{seq}`, a byte that is the sum or XOR of the ones before it is `{sum}`, and the rest is `{code}`.
    If that does not fit, all changing bytes become one long code and the packets are replayed as
    recorded. A press packet followed by a release packet becomes a hold key with `loop` and `end`.
+
+## Long carrier: receiving in sections (experimental)
+
+The UEV250 packet is only 20 bytes, but a long carrier comes before it instead of `0101`, so a 1 Mbps
+receiver never locks. Received at 2 Mbps the carrier looks like `0101` and every bit arrives twice, which
+makes 40 bytes: more than the nRF24 can store.
+
+The nRF24 starts storing after its address, and any known part of the packet can be the address:
+
+1. The doubled end of the sync word is the address. The 32 bytes hold the first 16 bytes of the packet,
+   enough to see how it starts, but not the whole CRC.
+2. The doubled end of that known start (5 bytes, or more for long payloads) is the address. The 32 bytes
+   now reach the end of the packet. Known start plus received rest is the whole packet, and the CRC
+   covers both.
+
+This works in simulation. Whether a real nRF24 locks after the carrier is the open question.
 
 ## Decisions
 

@@ -9,6 +9,7 @@ from esphome.const import CONF_ID
 CODEOWNERS = ["@andy840119"]
 DEPENDENCIES = ["spi"]
 AUTO_LOAD = ["rf_remote"]
+MULTI_CONF = True
 
 CONF_CE_PIN = "ce_pin"
 CONF_PA_LEVEL = "pa_level"

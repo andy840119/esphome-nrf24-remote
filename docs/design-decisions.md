@@ -11,7 +11,9 @@ Each item says what was decided and why, so later changes do not undo it by acci
 - **Why the nRF24 cannot capture every remote:** the UEV250 remote sends a long unmodulated carrier instead of a
   `0101` preamble before the XN297 sync word, so a 1 Mbps receiver never locks. The sniffer works
   around it by receiving at 2 Mbps with sync `55 55 55`, capturing 160 bytes and decimating 2:1.
-  The nRF24 receives at most 32 bytes per packet, so this trick does not fit. Ordinary XN297
+  The packet itself is short (20 bytes), but doubled it is 40 and the nRF24 stores at most 32 bytes, so
+  this trick does not fit as is. The capture page tries it in sections (experimental, see
+  [`capture-wizard.md`](capture-wizard.md)). Ordinary XN297
   transmitters with a normal preamble can be received by an nRF24 (DIY-Multiprotocol XN297Dump
   does this), and so can other formats with a normal preamble.
 - **Out of scope:** 433 MHz OOK fixed-code remotes (EV1527, PT2262; ESPHome's built-in
@@ -38,9 +40,9 @@ Each item says what was decided and why, so later changes do not undo it by acci
   generic name such as `nrf24` could clash, so the radio block is `rf_remote_nrf24`, and future
   chips follow `rf_remote_<chip family>` (e.g. `rf_remote_cc2500`).
 - Component names must be valid Python identifiers (cannot start with a digit).
-- **One radio per device, no `id` on the radio block.** Two modules of the same chip on one board
-  is not a realistic case, and ESPHome resolves the only instance automatically. A `radio:` option
-  on `rf_remote` would only be needed if mixing chip families on one device is ever supported.
+- **Several radios are allowed, chosen by `radio:`.** The radio block may be a list, and `rf_remote` and
+  `rf_remote_learner` take `radio: <id>`. With a single radio neither the id nor `radio:` is needed. With
+  several, leaving `radio:` out is a configuration error (ESPHome checks this itself).
 
 ## XN297 framing
 

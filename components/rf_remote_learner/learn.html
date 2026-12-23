@@ -37,10 +37,11 @@ ul { padding-left: 1.2rem; margin: .5rem 0; }
 <h1>Capture a remote</h1>
 <p>Record what your 2.4 GHz remote sends and get the YAML to send it from this device. Keep the remote within
 about 30 cm of the radio module.</p>
+<p id="radio"></p>
 <div class="note">
   <b>For simple remotes only.</b> The nRF24 can capture short packets (32 bytes at most) that start with a normal
-  preamble. Remotes with longer signals, or with a long carrier before each packet (the Everlight UEV250 is one),
-  may need a microcontroller such as the nRF52840:
+  preamble. Remotes that send a long carrier first (the Everlight UEV250 is one) are tried in an experimental way.
+  Those and remotes with longer packets may need a microcontroller such as the nRF52840:
   <a href="https://github.com/andy840119/UEV250-xn297-sniffer">UEV250-xn297-sniffer</a>.
   Bluetooth and Zigbee remotes, rolling codes and encryption are not supported.
 </div>

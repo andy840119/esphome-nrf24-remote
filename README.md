@@ -158,8 +158,22 @@ this component starts with `rf_remote`.
 
 **Why there is no `id` on `rf_remote_nrf24`:** a remote finds the radio automatically when the
 device has only one, which is the normal case. Two modules of the same chip on one board are not supported.
-The `radio:` option on a remote only becomes necessary if a later version supports mixing chip
-families (for example one `rf_remote_nrf24` and one `rf_remote_cc2500`) on the same device.
+If the device has more than one radio module, give each an `id` and choose one with `radio:`:
+
+```yaml
+rf_remote_nrf24:
+  - id: radio_a
+    cs_pin: GPIO5
+    ce_pin: GPIO4
+  - id: radio_b
+    cs_pin: GPIO17
+    ce_pin: GPIO16
+
+rf_remote:
+  - id: my_remote
+    radio: radio_a                  # also available on rf_remote_learner
+    # ...
+```
 
 To change something that is not a variable, use ESPHome's built-in `!extend` on the remote's ID,
 or `!remove` to drop an entity:
@@ -313,7 +327,10 @@ Add this block next to `rf_remote_nrf24:`, install, and open `http://<device add
 
 ```yaml
 rf_remote_learner:                  # This component: the capture page. Remove it when you are done.
+  # radio: radio_a                  # which radio to capture with; required if there are several
 ```
+
+The page shows which radio it uses.
 
 The page only exists while the block is in your configuration. It guides you through four steps
 and ends with the YAML to paste into your configuration:
@@ -324,8 +341,8 @@ and ends with the YAML to paste into your configuration:
 4. Send each key as a test, then copy the suggested YAML.
 
 **It is for simple remotes only:** packets of 32 bytes at most that start with a normal preamble.
-Remotes with longer signals, or with a long carrier before each packet (the UEV250 is one), may
-need a microcontroller such as the nRF52840; see
+XN297 remotes that send a long carrier first (the UEV250 is one) are tried in an experimental way.
+Those and remotes with longer packets may need a microcontroller such as the nRF52840; see
 [UEV250-xn297-sniffer](https://github.com/andy840119/UEV250-xn297-sniffer).
 
 Anyone on your network can open the page and transmit with it, unless ESPHome's `web_server:` is

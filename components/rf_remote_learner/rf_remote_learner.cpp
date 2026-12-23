@@ -172,6 +172,7 @@ float RfRemoteLearner::get_setup_priority() const { return setup_priority::WIFI 
 
 void RfRemoteLearner::dump_config() {
   ESP_LOGCONFIG(TAG, "Remote capture page: http://<this device>:%u/learn", this->base_->get_port());
+  ESP_LOGCONFIG(TAG, "  Radio: %s %s", this->radio_->chip_name(), this->radio_id_);
   ESP_LOGW(TAG, "  Remove rf_remote_learner when you are done: anyone on your network can open this page");
 }
 
@@ -243,6 +244,8 @@ void RfRemoteLearner::handleRequest(AsyncWebServerRequest *request) {
     response->addHeader("Content-Encoding", "gzip");
     response->addHeader("Cache-Control", "no-cache");
     request->send(response);
+  } else if (!post && url == "/learn/api/info") {
+    this->handle_info_(request);
   } else if (!post && url == "/learn/api/packets") {
     this->handle_poll_(request);
   } else if (!post && url == "/learn/api/scan") {
@@ -258,6 +261,16 @@ void RfRemoteLearner::handleRequest(AsyncWebServerRequest *request) {
   } else {
     request->send(404, "text/plain", "Not found");
   }
+}
+
+void RfRemoteLearner::handle_info_(AsyncWebServerRequest *request) {
+  std::string out = "{\"chip\":\"";
+  out += this->radio_->chip_name();
+  out += "\",\"id\":\"";
+  out += this->radio_id_;
+  out += "\",\"ready\":";
+  out += this->radio_->is_failed() ? "false}" : "true}";
+  request->send(request->beginResponse(200, "application/json", out));
 }
 
 void RfRemoteLearner::handle_scan_(AsyncWebServerRequest *request) {

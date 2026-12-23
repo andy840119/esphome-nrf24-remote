@@ -64,11 +64,60 @@ const Analysis = (() => {
     return null;
   }
 
-  /** `captures` are packets received with the XN297 sync word as address. */
-  function detectXn297(captures) {
+  // Some 1 Mbps remotes send a long carrier instead of a 0101 preamble, so a 1 Mbps receiver never
+  // locks. At 2 Mbps the carrier looks like a preamble and every bit arrives twice. A packet is then
+  // twice as long and does not fit in the nRF24's 32 bytes, so it is received in sections: the
+  // nRF24 starts storing after its address, and any known part of the packet can be the address.
+  // First the sync word is the address, which shows how the packet starts. Then the end of that
+  // known start is the address, which gives the rest. The CRC covers both, so it proves the result.
+
+  const SECTION_BITS = 20; // packet bits in a 5-byte address when every bit is doubled
+  const doubled = (bits) => bits.replace(/./g, "$&$&");
+
+  /** The nRF24 address that starts storing right after `known`, or null if it would match too early. */
+  function sectionAddress(prefix) {
+    const known = toBits([...XN297_SYNC, ...prefix]);
+    const tail = known.slice(-SECTION_BITS);
+    if (known.indexOf(tail) !== known.length - SECTION_BITS) return null;
+    return toBytes(doubled(tail));
+  }
+
+  /** The packet after the sync word, from either half of the doubled bits. */
+  const joinSection = (prefix, data) =>
+    [0, 1].map((half) => prefix.concat(toBytes([...toBits(data)].filter((_, i) => i % 2 === half).join(""))));
+
+  const decodeAir = (format, data) =>
+    format.doubled ? joinSection(format.prefix, data).map(xn297Decode).find(Boolean) || null : xn297Decode(data);
+
+  /**
+   * `captures` were received with sectionAddress([]). Returns the formats to try for the rest of
+   * the packet, shortest known start first: a longer start reaches further into a long packet.
+   */
+  function sectionCandidates(captures) {
+    const starts = new Map();
+    for (const c of captures) {
+      const air = joinSection([], c.data)[0];
+      const key = hexList(air.slice(0, 5));
+      starts.set(key, [...(starts.get(key) || []), air]);
+    }
+    const best = [...starts.values()].sort((a, b) => b.length - a.length)[0];
+    if (!best || best.length < 3) return [];
+    const common = best[0].findIndex((b, i) => best.some((air) => air[i] !== b));
+    const known = common < 0 ? best[0].length : common;
+    return [5, 8, 11]
+      .filter((n) => n <= known)
+      .map((n) => ({ type: "xn297", doubled: true, prefix: best[0].slice(0, n) }))
+      .filter((f) => sectionAddress(f.prefix));
+  }
+
+  /**
+   * `captures` are packets received with the XN297 sync word as address, or with the address of
+   * a candidate from sectionCandidates().
+   */
+  function detectXn297(captures, candidate = {}) {
     const seen = new Map();
     for (const c of captures) {
-      const p = xn297Decode(c.data);
+      const p = decodeAir(candidate, c.data);
       if (!p) continue;
       const key = hexList(p.address) + p.scrambled;
       const entry = seen.get(key) || { count: 0, address: p.address, scrambled: p.scrambled };
@@ -77,7 +126,7 @@ const Analysis = (() => {
     }
     const best = [...seen.values()].sort((a, b) => b.count - a.count)[0];
     if (!best || best.count < 3) return null;
-    return { type: "xn297", address: best.address, scrambled: best.scrambled, count: best.count };
+    return { ...candidate, type: "xn297", address: best.address, scrambled: best.scrambled, count: best.count };
   }
 
   // ---------------------------------------------------------------- unknown sync words
@@ -151,9 +200,10 @@ const Analysis = (() => {
     return { type: "raw", start: common, anchor, anchorAt, count: members.length };
   }
 
-  /** The nRF24 address (on-air order) that receives a detected format. */
-  function listenAddress(format) {
-    return format.type === "xn297" ? XN297_SYNC : toBytes(format.start.slice(0, 24));
+  /** Rate and nRF24 address (on-air order) that receive a format sent at `rate`. */
+  function listenSettings(format, rate) {
+    if (format.doubled) return { rate: 2, address: sectionAddress(format.prefix) };
+    return { rate, address: format.type === "xn297" ? XN297_SYNC : toBytes(format.start.slice(0, 24)) };
   }
 
   // ---------------------------------------------------------------- packets -> payloads
@@ -163,7 +213,7 @@ const Analysis = (() => {
     const out = [];
     for (const c of captures) {
       if (format.type === "xn297") {
-        const p = xn297Decode(c.data);
+        const p = decodeAir(format, c.data);
         if (p && p.scrambled === format.scrambled && hexList(p.address) === hexList(format.address))
           out.push({ ms: c.ms, bytes: p.payload });
       } else {
@@ -466,7 +516,8 @@ const Analysis = (() => {
     return ["on", "off", "yes", "no", "y", "n", "true", "false", "null"].includes(s) ? `key_${s}` : s; // not text in YAML
   }
 
-  function toYaml(model, remoteName) {
+  /** `radioId`: the radio to name in the YAML, empty if the configuration gives it no id. */
+  function toYaml(model, remoteName, radioId = "") {
     const l = model.layout;
     const skip = syncSize(model);
     const codeYaml = (code) => (code.length === 1 ? "0x" + hex(code[0]) : `"${hexList(code)}"`);
@@ -481,6 +532,7 @@ const Analysis = (() => {
     }
     const out = ["rf_remote:"];
     out.push(`  - id: remote_${slug(remoteName)}`);
+    if (radioId) out.push(`    radio: ${radioId}`);
     out.push("    framing:");
     if (model.format.type === "xn297") {
       out.push("      type: xn297");
@@ -555,7 +607,9 @@ const Analysis = (() => {
     xn297Decode,
     detectXn297,
     detectSync,
-    listenAddress,
+    listenSettings,
+    sectionAddress,
+    sectionCandidates,
     decodeCaptures,
     build,
     buildPacket,
