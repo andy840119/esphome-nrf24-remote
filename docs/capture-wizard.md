@@ -3,7 +3,7 @@
 `rf_remote_learner:` adds a page at `/learn` that captures a remote with the nRF24 and suggests its
 YAML. It is off unless the block is in the configuration.
 
-**Status:** the analysis is tested with simulated remotes only. A real UEV250 was
+**Status:** a real UEV250 was
 captured correctly with an nRF24 (address, prefix, counter, checksum and key codes match the nRF52840
 capture). Other remotes are tested in simulation only.
 
@@ -33,6 +33,7 @@ capture). Other remotes are tested in simulation only.
 3. **Keys.** Three short presses and one long press of 4 seconds per key, counted down as they arrive. One
    long press is enough, because the remote repeats its packet many times during it. Raw packets that were seen only once count
    as damaged. The packet length is where repeats stop agreeing.
+   Each key can be sent as a test right away, before going on to the YAML.
 4. **YAML.** Bytes that never change stay as they are. A byte that counts up during the long press is
    `{seq}`, a byte that is the sum or XOR of the ones before it is `{sum}`, and the rest is `{code}`.
    If that does not fit, all changing bytes become one long code and the packets are replayed as
@@ -73,7 +74,7 @@ has been tried.
   from Home Assistant wait until the current capture step ends (60 seconds at most).
 - **`raw` framing and multi-byte codes** were added to `rf_remote` because captured remotes often have
   an unknown format. Without them the page could only describe XN297 remotes.
-- A counter that the receiver checks cannot be recognised from a recording. If the test in step 4 works
+- A counter that the receiver checks cannot be recognised from a recording. If the test in step 3 works
   once and then stops working, the remote probably uses one.
 - The page uses the web server ESPHome already has (`web_server_base`), including its login if
   `web_server: auth:` is set.

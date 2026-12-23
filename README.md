@@ -352,8 +352,8 @@ and ends with the YAML for your remote:
 
 1. Find the channel, by comparing the air with and without a key held down. Skip this if you know it.
 2. Find the data rate and the bytes every packet starts with.
-3. Record a short and a long press of every key.
-4. Send each key as a test, then copy the YAML. There are two kinds:
+3. Record a short and a long press of every key, and send each key as a test.
+4. Copy the YAML. There are two kinds:
    - **Only for my configuration:** one `rf_remote:` block with everything in it.
    - **A preset to share:** a file for [`remotes/`](remotes/) that describes the model, plus an example
      that uses it. The address and prefix bytes can differ for every remote, so they are not in the

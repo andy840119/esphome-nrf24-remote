@@ -72,7 +72,7 @@
     }
     if (bar) $(bar).hidden = true;
     buttons.forEach((b) => (b.disabled = false));
-    $("finish").disabled = recordings.length === 0;
+    $("finish").disabled = !canFinish();
   }
 
   function say(id, text, kind = "") {
@@ -353,13 +353,65 @@
 
   // ---------------------------------------------------------------- step 3: keys
 
+  async function testSend(command, long) {
+    const frames = A.testFrames(model, command, long, 1500).map((f) => `${f.hex}*${f.count}`);
+    const settings = { rate: model.rate, interval: model.interval, channels: model.channels.join(",") };
+    // The device accepts about 1 KB per request.
+    const PART = 8;
+    for (let i = 0; i < frames.length; i += PART) {
+      const more = i + PART < frames.length;
+      await call("send", {
+        ...settings,
+        frames: frames.slice(i, i + PART).join(","),
+        first: i === 0 ? 1 : 0,
+        more: more ? 1 : 0,
+      });
+    }
+  }
+
+  const canFinish = () => recordings.length > 0 && model !== null && !model.error;
+
+  function testButton(label, name, command, long) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.onclick = () =>
+      run(null, async () => {
+        const what = `“${name}”${long ? " (long press)" : ""}`;
+        say("testDo", `Sending ${what}…`);
+        await testSend(command, long);
+        say("testDo", `Sent ${what}. Did the lamp or fan react? If not, delete the key and record it again.`);
+      });
+    return button;
+  }
+
+  /** What was heard of a key, in words. The numbers of packets are only useful for debugging. */
+  function describeRecording(r, command) {
+    const presses = Math.min(SHORT_PRESSES, A.findPresses(A.decodeCaptures(format, r.short)).length);
+    const long = A.decodeCaptures(format, r.hold).length > 0;
+    if (!command) return "✗ not received clearly, record it again";
+    return [
+      presses === SHORT_PRESSES ? `✓ ${presses} short presses` : `⚠ ${presses} of ${SHORT_PRESSES} short presses`,
+      long ? "✓ long press" : "⚠ no long press",
+    ].join(", ");
+  }
+
+  /** Analyse the recordings again and list the keys, each with its test buttons. */
   function showKeys() {
+    model = recordings.length ? A.build(format, rate, sendChannels, recordings) : null;
     $("keys").replaceChildren(
       ...recordings.map((r) => {
         const item = document.createElement("li");
-        const count = (list) => A.decodeCaptures(format, list).length;
-        const presses = A.findPresses(A.decodeCaptures(format, r.short)).length;
-        item.append(`${r.name}: ${presses} short (${count(r.short)} packets), long press (${count(r.hold)} packets) `);
+        const command = model.error ? null : model.commands.find((c) => c.name === r.name);
+        const text = document.createElement("div");
+        const name = document.createElement("b");
+        name.textContent = r.name;
+        text.append(name, ` ${describeRecording(r, command)}`);
+        const packets = (list) => A.decodeCaptures(format, list).length;
+        text.title = `Packets received: ${packets(r.short)} short, ${packets(r.hold)} long`;
+        const row = document.createElement("div");
+        row.className = "row";
+        if (command?.short) row.append(testButton("Test", r.name, command, false));
+        if (command?.hold) row.append(testButton("Test long press", r.name, command, true));
         const remove = document.createElement("button");
         remove.textContent = "Delete";
         remove.onclick = () => {
@@ -367,11 +419,13 @@
           showKeys();
           lockFrom(4);
         };
-        item.append(remove);
+        row.append(remove);
+        item.append(text, row);
         return item;
       }),
     );
-    $("finish").disabled = recordings.length === 0;
+    $("testHelp").hidden = !canFinish();
+    $("finish").disabled = !canFinish();
   }
 
   const SHORT_PRESSES = 3;
@@ -436,6 +490,7 @@
     if (!name) return say("recordDo", "Enter a name for the key first.", "bad");
     return run("recordBar", async () => {
       lockFrom(4);
+      say("testDo", "");
       const short = await recordShort(name);
       if (!A.decodeCaptures(format, short).length)
         return say("recordDo", "Nothing received. Move the remote closer and record this key again.", "bad");
@@ -444,28 +499,14 @@
       recordings.push({ name, short, hold });
       showKeys();
       $("keyName").value = "";
-      const missing = A.decodeCaptures(format, hold).length ? "" : " without a long press, because none was received";
-      say("recordDo", `“${name}” recorded${missing}. Enter the next key, or finish.`, "good");
+      if (model.error) return say("recordDo", `“${name}” was heard, but: ${model.error}`, "bad");
+      if (model.missing.includes(name))
+        return say("recordDo", `“${name}” was not received clearly. Move the remote closer and record it again.`, "bad");
+      say("recordDo", `“${name}” recorded. Test it below, or enter the next key.`, "good");
     });
   };
 
-  // ---------------------------------------------------------------- step 4: test and YAML
-
-  async function testSend(command, long) {
-    const frames = A.testFrames(model, command, long, 1500).map((f) => `${f.hex}*${f.count}`);
-    const settings = { rate: model.rate, interval: model.interval, channels: model.channels.join(",") };
-    // The device accepts about 1 KB per request.
-    const PART = 8;
-    for (let i = 0; i < frames.length; i += PART) {
-      const more = i + PART < frames.length;
-      await call("send", {
-        ...settings,
-        frames: frames.slice(i, i + PART).join(","),
-        first: i === 0 ? 1 : 0,
-        more: more ? 1 : 0,
-      });
-    }
-  }
+  // ---------------------------------------------------------------- step 4: YAML
 
   const REPOSITORY = "https://github.com/andy840119/esphome-nrf24-remote";
 
@@ -489,8 +530,6 @@
 
   $("finish").onclick = () => {
     lockFrom(4);
-    model = A.build(format, rate, sendChannels, recordings);
-    if (model.error) return say("recordDo", model.error, "bad");
     const notes = [];
     if (model.layout.sequence) notes.push(`a counter that changes every ${model.interval} ms`);
     if (model.layout.checksum) notes.push(`a ${model.layout.checksum.type} checksum`);
@@ -499,23 +538,6 @@
     if (model.missing.length) info += ` No usable packets for: ${model.missing.join(", ")}.`;
     if (recordings.length < 2) info += " With only one key, the position of the key code is a guess.";
     $("resultInfo").textContent = info;
-    const button = (label, command, long) => {
-      const b = document.createElement("button");
-      b.textContent = label;
-      b.onclick = () =>
-        run(null, async () => {
-          say("testDo", `Sending “${label}”…`);
-          await testSend(command, long);
-          say("testDo", `“${label}” sent.`);
-        });
-      return b;
-    };
-    $("tests").replaceChildren(
-      ...model.commands.flatMap((c) => [
-        ...(c.short ? [button(c.name, c, false)] : []),
-        ...(c.hold ? [button(`${c.name} (hold)`, c, true)] : []),
-      ]),
-    );
     showYaml();
     unlock(4);
     $("step4").scrollIntoView();

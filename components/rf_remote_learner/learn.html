@@ -82,7 +82,7 @@ about 30 cm of the radio module.</p>
 </section>
 
 <section id="step3" class="locked">
-  <h2>3. Record the keys</h2>
+  <h2>3. Record and test the keys</h2>
   <p>Name a key and record it, one key at a time: three short presses, then one long press. The page counts them as
   they arrive. Record at least two keys, so the page can tell the key code from
   the bytes that never change.</p>
@@ -98,15 +98,15 @@ about 30 cm of the radio module.</p>
   <p id="recordDo" class="do" aria-live="polite"></p>
   <progress id="recordBar" max="1" value="0" hidden></progress>
   <ul id="keys"></ul>
-  <div class="row"><button id="finish" class="main" disabled>Done, show the YAML</button></div>
+  <p id="testHelp" hidden>Test every key: the radio sends it, and the lamp or fan should react as it does to the remote.
+  When all keys work, go on.</p>
+  <p id="testDo" aria-live="polite"></p>
+  <div class="row"><button id="finish" class="main" disabled>The keys work, show the YAML</button></div>
 </section>
 
 <section id="step4" class="locked">
-  <h2>4. Test and copy the YAML</h2>
+  <h2>4. Copy the YAML</h2>
   <p id="resultInfo"></p>
-  <p>Press a key here and check that the lamp or fan reacts:</p>
-  <div id="tests" class="row"></div>
-  <p id="testDo" aria-live="polite"></p>
   <div class="row"><label>Remote name <input id="remoteName" value="light"></label></div>
   <div class="row" role="radiogroup" aria-label="Kind of YAML">
     <label><input type="radio" name="kind" value="own" checked> Only for my configuration</label>
