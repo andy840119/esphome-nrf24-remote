@@ -42,7 +42,7 @@ def build_page():
     """The page with its script inlined, so the device serves a single file."""
     here = Path(__file__).parent
     page = (here / "learn.html").read_text(encoding="utf-8")
-    for name in ("analysis.js", "wizard.js"):
+    for name in ("analysis.js", "presets.js", "wizard.js"):
         script = (here / name).read_text(encoding="utf-8")
         page = page.replace(
             f'<script src="{name}"></script>', f"<script>\n{script}</script>"

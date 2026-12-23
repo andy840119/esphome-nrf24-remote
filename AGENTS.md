@@ -22,7 +22,8 @@ and `components/rf_remote_nrf24` (radio driver). It compiles with ESPHome 2026.1
 (ESP-IDF). Not yet verified on hardware.
 
 `components/rf_remote_learner` is the capture page. Its analysis runs in the browser; after changing
-`analysis.js`, run `node tests/learner/test_analysis.js`. Receiving is not yet verified on hardware.
+`analysis.js` or `presets.js`, run `node tests/learner/test_analysis.js` and `node tests/learner/test_presets.js`.
+Receiving is verified on hardware with the UEV250 only.
 
 ## Related repositories
 

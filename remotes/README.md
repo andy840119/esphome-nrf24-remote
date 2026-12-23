@@ -11,6 +11,8 @@ in the main README for how to use a preset.
 |---|---|---|---|
 | [`xn297-light-UEV250.yaml`](xn297-light-UEV250.yaml) | Everlight (億光) UEV250 ceiling light | Panchip PAN125C5V (XN297) | Captured, sending verified with the nRF52840 sniffer; not yet tested with nRF24 |
 
+The [capture page](../README.md#capture-your-remote) offers every preset in this folder on the `main` branch.
+
 ## Naming
 
 ```

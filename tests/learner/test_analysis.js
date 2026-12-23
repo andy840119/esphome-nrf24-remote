@@ -58,7 +58,7 @@ function save(name, model) {
   const yaml = A.toYaml(model, name);
   const file = A.presetFile(model, "light", `Test ${name}`);
   const preset = A.toPreset(model, "light", `Test ${name}`, "Acme");
-  const usage = A.toPresetUsage(model, name, "", file);
+  const usage = A.toPresetUsage(A.remoteValues(model), name, "", file);
   // A preset is public: the bytes of the captured remote belong in the usage only.
   const prefix = usage.match(/payload_prefix: "([^"]+)"/)[1];
   assert(!preset.includes(prefix), preset);
